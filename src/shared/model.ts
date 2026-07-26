@@ -59,3 +59,9 @@ export type PatchEntryInput = {
   tags?: string[];
   status?: Status;
 };
+
+export type LexiVietRequest =
+  | { type: 'capture-active'; kind: CaptureKind }
+  | { type: 'list-entries' }
+  | { type: 'patch-entry'; input: PatchEntryInput }
+  | { type: 'open-dashboard' };
