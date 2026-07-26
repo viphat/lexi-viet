@@ -1,0 +1,198 @@
+import { useEffect, useMemo, useState } from 'react';
+import { browser } from 'wxt/browser';
+import type { Entry, PatchEntryInput } from '../../src/shared/model';
+
+type KindFilter = 'all' | Entry['kind'];
+type StatusFilter = 'all' | Entry['status'];
+
+function sourceFields(entry: Entry): string[] {
+  const occurrences = entry.kind === 'word' ? entry.occurrences : [entry.source];
+  return occurrences.flatMap((source) => [
+    source.sourceTitle,
+    source.sourceUrl,
+    source.sourceDomain,
+    source.surrounding,
+  ]);
+}
+
+function matchesEntry(entry: Entry, query: string): boolean {
+  const haystack = [entry.text, entry.note, ...entry.tags, ...sourceFields(entry)]
+    .join(' ')
+    .toLocaleLowerCase();
+  return haystack.includes(query.toLocaleLowerCase());
+}
+
+function tagsFromInput(value: string): string[] {
+  return value.split(',').map((tag) => tag.trim()).filter(Boolean);
+}
+
+function SourceList({ entry }: { entry: Entry }) {
+  const sources = entry.kind === 'word' ? entry.occurrences : [entry.source];
+
+  if (sources.length === 0) {
+    return <p>No source details were available.</p>;
+  }
+
+  return (
+    <ul className="source-list">
+      {sources.map((source, index) => (
+        <li key={`${source.capturedAt}-${index}`}>
+          <strong>{source.sourceTitle || 'Untitled page'}</strong>
+          {source.sourceUrl ? (
+            <a href={source.sourceUrl} target="_blank" rel="noreferrer">
+              {source.sourceUrl}
+            </a>
+          ) : <span>No source URL</span>}
+          {source.sourceDomain && <span>{source.sourceDomain}</span>}
+          {source.surrounding && <blockquote>{source.surrounding}</blockquote>}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export function DashboardApp() {
+  const [entries, setEntries] = useState<Entry[]>([]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
+  const [kind, setKind] = useState<KindFilter>('all');
+  const [status, setStatus] = useState<StatusFilter>('inbox');
+  const [tag, setTag] = useState('all');
+  const [note, setNote] = useState('');
+  const [tags, setTags] = useState('');
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    void browser.runtime.sendMessage({ type: 'list-entries' })
+      .then((result: Entry[]) => {
+        setEntries(result);
+        setSelectedId(result[0]?.id ?? null);
+      })
+      .catch(() => setError('Could not load entries.'));
+  }, []);
+
+  const availableTags = useMemo(
+    () => [...new Set(entries.flatMap((entry) => entry.tags))].sort((a, b) => a.localeCompare(b)),
+    [entries],
+  );
+  const filteredEntries = useMemo(
+    () => entries.filter((entry) =>
+      (kind === 'all' || entry.kind === kind)
+      && (status === 'all' || entry.status === status)
+      && (tag === 'all' || entry.tags.includes(tag))
+      && matchesEntry(entry, query),
+    ),
+    [entries, kind, query, status, tag],
+  );
+  const selected = entries.find((entry) => entry.id === selectedId) ?? null;
+
+  useEffect(() => {
+    if (selected) {
+      setNote(selected.note);
+      setTags(selected.tags.join(', '));
+    }
+  }, [selected]);
+
+  const patch = async (input: PatchEntryInput) => {
+    setError('');
+    try {
+      const updated = await browser.runtime.sendMessage({
+        type: 'patch-entry', input,
+      }) as Entry | null;
+      if (updated) {
+        setEntries((current) => current.map((entry) => entry.id === updated.id ? updated : entry));
+      }
+    } catch {
+      setError('Could not save this entry.');
+    }
+  };
+
+  return (
+    <main className="dashboard-shell">
+      <header>
+        <h1>LexiViet</h1>
+        <p>Capture review</p>
+      </header>
+      <section className="filters" aria-label="Entry filters">
+        <label>
+          Search
+          <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Text, note, tag, or source" />
+        </label>
+        <label>
+          Type
+          <select value={kind} onChange={(event) => setKind(event.target.value as KindFilter)}>
+            <option value="all">All types</option>
+            <option value="word">Words</option>
+            <option value="sentence">Sentences</option>
+          </select>
+        </label>
+        <label>
+          Status
+          <select value={status} onChange={(event) => setStatus(event.target.value as StatusFilter)}>
+            <option value="all">All statuses</option>
+            <option value="inbox">Inbox</option>
+            <option value="archived">Archived</option>
+          </select>
+        </label>
+        <label>
+          Tag
+          <select value={tag} onChange={(event) => setTag(event.target.value)}>
+            <option value="all">All tags</option>
+            {availableTags.map((value) => <option key={value} value={value}>{value}</option>)}
+          </select>
+        </label>
+      </section>
+      {error && <p className="error" role="alert">{error}</p>}
+      <div className="dashboard-content">
+        <section className="entry-list" aria-label="Entries">
+          {filteredEntries.length === 0 ? <p>No entries match these filters.</p> : (
+            <ul>
+              {filteredEntries.map((entry) => (
+                <li key={entry.id}>
+                  <button
+                    className={entry.id === selectedId ? 'selected' : ''}
+                    onClick={() => setSelectedId(entry.id)}
+                    type="button"
+                  >
+                    <span>{entry.text}</span>
+                    <small>{entry.kind} · {entry.status}</small>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+        <section className="entry-detail" aria-live="polite">
+          {selected ? (
+            <>
+              <div className="detail-heading">
+                <div>
+                  <p>{selected.kind} · {selected.status}</p>
+                  <h2>Selected entry</h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void patch({ id: selected.id, status: selected.status === 'inbox' ? 'archived' : 'inbox' })}
+                >
+                  {selected.status === 'inbox' ? 'Archive' : 'Restore'}
+                </button>
+              </div>
+              <h3>Source</h3>
+              <SourceList entry={selected} />
+              <label>
+                Note
+                <textarea value={note} onChange={(event) => setNote(event.target.value)} />
+              </label>
+              <button type="button" onClick={() => void patch({ id: selected.id, note })}>Save note</button>
+              <label>
+                Tags
+                <input value={tags} onChange={(event) => setTags(event.target.value)} placeholder="Comma-separated tags" />
+              </label>
+              <button type="button" onClick={() => void patch({ id: selected.id, tags: tagsFromInput(tags) })}>Save tags</button>
+            </>
+          ) : <p>Select an entry to view its details.</p>}
+        </section>
+      </div>
+    </main>
+  );
+}

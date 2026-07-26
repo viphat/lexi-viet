@@ -1,0 +1,13 @@
+:root { color: #172033; background: #f5f7fb; font-family: Inter, ui-sans-serif, system-ui, sans-serif; }
+* { box-sizing: border-box; }
+body { margin: 0; min-width: 18rem; }
+button { cursor: pointer; border: 1px solid #174d86; border-radius: .4rem; background: #1d5fa7; color: white; padding: .6rem .8rem; font: inherit; }
+button:hover { background: #174d86; }
+button.secondary { background: white; color: #174d86; }
+button:disabled { cursor: wait; opacity: .7; }
+button:focus-visible { outline: 3px solid #0b70d1; outline-offset: 2px; }
+.popup-shell { display: grid; gap: 1rem; padding: 1rem; }
+.popup-shell h1, .popup-shell p { margin: 0; }
+.popup-shell > p:not([role]) { color: #53627a; }
+.actions { display: grid; gap: .6rem; }
+@media (max-width: 320px) { body { min-width: 0; } .popup-shell { padding: .75rem; } }
