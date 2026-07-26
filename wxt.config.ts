@@ -4,7 +4,7 @@ export default defineConfig({
   modules: ['@wxt-dev/module-react'],
   manifest: {
     name: 'LexiViet',
-    description: 'Lưu từ vựng tiếng Anh từ ngữ cảnh đọc web.',
+    description: 'Capture English vocabulary from web reading context.',
     permissions: ['activeTab', 'contextMenus', 'scripting', 'storage'],
     commands: {
       'capture-word': {
