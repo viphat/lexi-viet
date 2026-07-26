@@ -1,0 +1,20 @@
+import { defineConfig } from 'wxt';
+
+export default defineConfig({
+  modules: ['@wxt-dev/module-react'],
+  manifest: {
+    name: 'LexiViet',
+    description: 'Lưu từ vựng tiếng Anh từ ngữ cảnh đọc web.',
+    permissions: ['activeTab', 'contextMenus', 'scripting', 'storage'],
+    commands: {
+      'capture-word': {
+        suggested_key: { default: 'Ctrl+Shift+Y', mac: 'Command+Shift+Y' },
+        description: 'Save selected word or phrase',
+      },
+      'capture-sentence': {
+        suggested_key: { default: 'Ctrl+Shift+U', mac: 'Command+Shift+U' },
+        description: 'Save selected sentence',
+      },
+    },
+  },
+});
