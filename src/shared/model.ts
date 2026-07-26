@@ -1,0 +1,61 @@
+export type Status = 'inbox' | 'archived';
+
+export type CaptureKind = 'word' | 'sentence';
+
+export interface Occurrence {
+  sourceTitle: string;
+  sourceUrl: string;
+  sourceDomain: string;
+  surrounding: string;
+  capturedAt: number;
+}
+
+export interface WordEntry {
+  kind: 'word';
+  id: string;
+  text: string;
+  normalized: string;
+  note: string;
+  tags: string[];
+  occurrences: Occurrence[];
+  createdAt: number;
+  updatedAt: number;
+  status: Status;
+}
+
+export interface SentenceEntry {
+  kind: 'sentence';
+  id: string;
+  text: string;
+  note: string;
+  tags: string[];
+  source: Occurrence;
+  createdAt: number;
+  updatedAt: number;
+  status: Status;
+}
+
+export type Entry = WordEntry | SentenceEntry;
+
+export interface RawCaptureSource {
+  title: string;
+  url: string;
+  surrounding: string;
+}
+
+export interface CaptureInput {
+  kind: CaptureKind;
+  text: string;
+  source: RawCaptureSource;
+}
+
+export type CaptureResult =
+  | { ok: true; entry: Entry; duplicate: boolean }
+  | { ok: false; code: 'EMPTY_SELECTION' | 'UNSUPPORTED_PAGE' };
+
+export type PatchEntryInput = {
+  id: string;
+  note?: string;
+  tags?: string[];
+  status?: Status;
+};
