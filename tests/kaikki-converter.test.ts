@@ -73,6 +73,60 @@ describe('convertKaikkiLines', () => {
       ],
     }]);
   });
+
+  it('reconciles normalized headword and inflection collisions into an importable document', async () => {
+    const document = await convertKaikkiLines([
+      JSON.stringify({
+        word: "Don't",
+        lang_code: 'en',
+        pos: 'verb',
+        forms: [
+          { form: 'DIDN’T' },
+          { form: "didn't" },
+          { form: 'running' },
+          { form: 'ＲＵＮＳ' },
+        ],
+        senses: [{ glosses: ['không'] }],
+      }),
+      JSON.stringify({
+        word: 'ＤＯＮ’T',
+        lang_code: 'en',
+        pos: 'verb',
+        senses: [{ glosses: ['đừng'] }],
+      }),
+      JSON.stringify({
+        word: 'runs',
+        lang_code: 'en',
+        pos: 'noun',
+        senses: [{ glosses: ['các lượt chạy'] }],
+      }),
+      JSON.stringify({
+        word: 'sprint',
+        lang_code: 'en',
+        pos: 'verb',
+        forms: [{ form: 'RUNNING' }],
+        senses: [{ glosses: ['chạy nước rút'] }],
+      }),
+    ]);
+
+    expect(document.entries).toEqual([
+      {
+        headword: "Don't",
+        inflections: ['DIDN’T'],
+        senses: [{ partOfSpeech: 'verb', meanings: ['không', 'đừng'] }],
+      },
+      {
+        headword: 'runs',
+        senses: [{ partOfSpeech: 'noun', meanings: ['các lượt chạy'] }],
+      },
+      {
+        headword: 'sprint',
+        senses: [{ partOfSpeech: 'verb', meanings: ['chạy nước rút'] }],
+      },
+    ]);
+    expect(parseDictionaryDocument(JSON.stringify(document)))
+      .toEqual({ ok: true, document });
+  });
 });
 
 describe('main', () => {

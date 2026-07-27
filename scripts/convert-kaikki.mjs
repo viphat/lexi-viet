@@ -21,6 +21,16 @@ function nonEmptyStrings(values) {
     .filter(Boolean);
 }
 
+function normalizeDictionaryKey(value) {
+  return value
+    .normalize('NFKC')
+    .replaceAll('\u2018', "'")
+    .replaceAll('\u2019', "'")
+    .trim()
+    .replace(/\s+/g, ' ')
+    .toLowerCase();
+}
+
 export async function convertKaikkiLines(lines) {
   const entriesByHeadword = new Map();
 
@@ -43,20 +53,19 @@ export async function convertKaikkiLines(lines) {
       continue;
     }
 
-    let entry = entriesByHeadword.get(headword);
+    const headwordKey = normalizeDictionaryKey(headword);
+    let entry = entriesByHeadword.get(headwordKey);
     if (!entry) {
-      entry = { headword, inflections: [], inflectionSet: new Set(), senses: new Map() };
-      entriesByHeadword.set(headword, entry);
+      entry = { headword, inflections: new Map(), senses: new Map() };
+      entriesByHeadword.set(headwordKey, entry);
     }
 
     const forms = Array.isArray(record.forms)
       ? record.forms.flatMap((form) => nonEmptyStrings([form?.form]))
       : [];
     for (const form of forms) {
-      if (!entry.inflectionSet.has(form)) {
-        entry.inflectionSet.add(form);
-        entry.inflections.push(form);
-      }
+      const formKey = normalizeDictionaryKey(form);
+      if (!entry.inflections.has(formKey)) entry.inflections.set(formKey, form);
     }
 
     let sense = entry.senses.get(partOfSpeech);
@@ -72,18 +81,37 @@ export async function convertKaikkiLines(lines) {
     }
   }
 
+  const headwordKeys = new Set(entriesByHeadword.keys());
+  const inflectionOwners = new Map();
+  for (const [headwordKey, entry] of entriesByHeadword) {
+    for (const formKey of entry.inflections.keys()) {
+      if (headwordKeys.has(formKey)) continue;
+      if (!inflectionOwners.has(formKey)) {
+        inflectionOwners.set(formKey, headwordKey);
+      } else if (inflectionOwners.get(formKey) !== headwordKey) {
+        inflectionOwners.set(formKey, undefined);
+      }
+    }
+  }
+
   return {
     format: 'lexiviet.dictionary',
     version: 1,
     source: SOURCE,
-    entries: Array.from(entriesByHeadword.values(), (entry) => ({
-      headword: entry.headword,
-      ...(entry.inflections.length > 0 ? { inflections: entry.inflections } : {}),
-      senses: Array.from(entry.senses, ([partOfSpeech, sense]) => ({
-        ...(partOfSpeech ? { partOfSpeech } : {}),
-        meanings: sense.meanings,
-      })),
-    })),
+    entries: Array.from(entriesByHeadword, ([headwordKey, entry]) => {
+      const inflections = Array.from(entry.inflections)
+        .filter(([formKey]) => inflectionOwners.get(formKey) === headwordKey)
+        .map(([, form]) => form);
+
+      return {
+        headword: entry.headword,
+        ...(inflections.length > 0 ? { inflections } : {}),
+        senses: Array.from(entry.senses, ([partOfSpeech, sense]) => ({
+          ...(partOfSpeech ? { partOfSpeech } : {}),
+          meanings: sense.meanings,
+        })),
+      };
+    }),
   };
 }
 
