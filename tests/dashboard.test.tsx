@@ -145,6 +145,8 @@ describe('DashboardApp', () => {
     expect(await screen.findByText('Free Vietnamese Dictionary Project (FVDP)')).not.toBeNull();
     expect(screen.getByText('FVDP contributors')).not.toBeNull();
     expect(screen.getByText('GPL-2.0-or-later')).not.toBeNull();
+    expect(screen.getByText('42')).not.toBeNull();
+    expect(screen.getByText(new Date(defaultStatus.activatedAt).toLocaleString())).not.toBeNull();
     expect(screen.queryByRole('button', { name: 'Use default dictionary' })).toBeNull();
   });
 
@@ -439,8 +441,23 @@ describe('DashboardApp', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Play pronunciation' }));
 
-    expect(sendMessage).toHaveBeenCalledWith({ type: 'play-pronunciation', text: 'running account' });
+    expect(sendMessage).toHaveBeenCalledWith({ type: 'play-pronunciation', entryId: 'w1' });
     expect((await screen.findByRole('alert')).textContent)
       .toContain('Pronunciation is not available on this device.');
+  });
+
+  it('requests dictionary lookup by selected entry id', async () => {
+    const sendMessage = installBasicRuntime({
+      status: importedStatus,
+      extra: (request) => request.type === 'lookup-dictionary'
+        ? { kind: 'none', query: 'running account' }
+        : undefined,
+    });
+    const user = userEvent.setup();
+    render(<DashboardApp />);
+
+    await user.click(await screen.findByRole('button', { name: 'Look up dictionary' }));
+
+    expect(sendMessage).toHaveBeenCalledWith({ type: 'lookup-dictionary', entryId: 'w1' });
   });
 });

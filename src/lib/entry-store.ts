@@ -23,6 +23,10 @@ export async function listEntries(): Promise<Entry[]> {
   return ((await browser.storage.local.get(entriesKey))[entriesKey] ?? []) as Entry[];
 }
 
+export async function getEntry(id: string): Promise<Entry | undefined> {
+  return (await listEntries()).find((entry) => entry.id === id);
+}
+
 export function mutateEntries<T>(
   mutator: (entries: Entry[]) => T | Promise<T>,
 ): Promise<T> {

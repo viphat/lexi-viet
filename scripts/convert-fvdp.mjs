@@ -8,8 +8,18 @@ const SOURCE = {
   license: 'Use subject to the licence recorded in third_party/fvdp/COPYING and third_party/fvdp/NOTICE.md.',
 };
 
+function normalizeDictionaryKey(value) {
+  return value
+    .normalize('NFKC')
+    .replaceAll('\u2018', "'")
+    .replaceAll('\u2019', "'")
+    .trim()
+    .replace(/\s+/g, ' ')
+    .toLowerCase();
+}
+
 export function convertFvdpRows(rows) {
-  const meaningsByHeadword = new Map();
+  const entriesByHeadword = new Map();
 
   for (const row of rows) {
     if (!row.trim()) {
@@ -27,18 +37,20 @@ export function convertFvdpRows(rows) {
       continue;
     }
 
-    const meanings = meaningsByHeadword.get(headword) ?? [];
-    if (!meanings.includes(meaning)) {
-      meanings.push(meaning);
+    const headwordKey = normalizeDictionaryKey(headword);
+    let entry = entriesByHeadword.get(headwordKey);
+    if (!entry) {
+      entry = { headword, meanings: [] };
+      entriesByHeadword.set(headwordKey, entry);
     }
-    meaningsByHeadword.set(headword, meanings);
+    if (!entry.meanings.includes(meaning)) entry.meanings.push(meaning);
   }
 
   return {
     format: 'lexiviet.dictionary',
     version: 1,
     source: SOURCE,
-    entries: Array.from(meaningsByHeadword, ([headword, meanings]) => ({
+    entries: Array.from(entriesByHeadword.values(), ({ headword, meanings }) => ({
       headword,
       senses: [{ meanings }],
     })),

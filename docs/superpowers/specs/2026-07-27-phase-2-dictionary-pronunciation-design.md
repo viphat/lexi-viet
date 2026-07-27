@@ -145,9 +145,11 @@ this action asks for confirmation because it replaces an active import.
 ## Lookup contract
 
 Lookup applies only to a selected `WordEntry` (which represents either a word
-or phrase). The background uses the saved source English text, normalizes it
-with the existing Phase 1 normalizer, and evaluates candidates in this exact
-order:
+or phrase). The typed dashboard request carries the saved entry ID, never
+caller-supplied lookup text. The background loads that entry, rejects a
+missing ID or a sentence entry, then uses the saved source English text,
+normalizes it with the existing Phase 1 normalizer, and evaluates candidates
+in this exact order:
 
 1. **Exact match:** an exact normalized headword match for the captured text.
 2. **Base form:** for a single captured word only, an exact normalized
@@ -193,10 +195,12 @@ lookup results from the background.
 ## Pronunciation
 
 Phase 2 adds the `tts` manifest permission. Clicking `Play pronunciation`
-sends the captured word or phrase through a typed background request. The
-background calls `chrome.tts.speak` with the source text and prefers an
-English (`en`) voice when the browser reports one. It never calls a remote
-service and never stores generated audio or playback history.
+sends the saved entry ID through a typed background request. The background
+loads and authorizes a `WordEntry`, then calls `chrome.tts.speak` with its
+source text and an explicit named English (`en`) voice whose `remote` flag is
+not `true`. If no such local voice is reported, pronunciation is unavailable.
+It never calls a remote service and never stores generated audio or playback
+history.
 
 If the browser cannot provide local speech or playback fails, the background
 returns a recoverable result and the dashboard displays a concise English

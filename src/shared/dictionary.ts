@@ -1,3 +1,5 @@
+import type { EntryWordActionErrorCode } from './model';
+
 export type DictionarySource = 'fvdp-default' | 'imported';
 
 export interface DictionaryAttribution {
@@ -78,7 +80,7 @@ export type DictionaryRuntimeRequest =
   | { type: 'dictionary-status' }
   | { type: 'import-dictionary'; text: string }
   | { type: 'restore-default-dictionary' }
-  | { type: 'lookup-dictionary'; text: string };
+  | { type: 'lookup-dictionary'; entryId: string };
 
 export type DictionaryImportRuntimeResult =
   | { ok: true; status: DictionaryStatus }
@@ -90,7 +92,10 @@ export type DictionaryDefaultRuntimeResult =
 
 export type DictionaryLookupRuntimeResult =
   | DictionaryLookupResult
-  | { ok: false; code: 'DEFAULT_UNAVAILABLE' };
+  | {
+      ok: false;
+      code: 'DEFAULT_UNAVAILABLE' | EntryWordActionErrorCode;
+    };
 
 export type DictionaryRuntimeResult =
   | DictionaryStatus

@@ -289,7 +289,7 @@ git commit -m "feat: persist active local dictionary"
 
 ```ts
 it('looks up a word through the background without mutating entries', async () => {
-  await expect(handleRequest({ type: 'lookup-dictionary', text: 'running' }))
+  await expect(handleRequest({ type: 'lookup-dictionary', entryId: 'word-1' }))
     .resolves.toMatchObject({ kind: 'base-form', headword: 'run' });
 });
 
@@ -308,7 +308,7 @@ Expected: FAIL because the messages, TTS wrapper, and manifest permission do not
 
 - [ ] **Step 3: Implement typed routing and recoverable TTS**
 
-Add `tts` to the existing permissions array, preserving all four Phase 1 permissions and adding nothing else. Route dictionary requests through the entry-store APIs. `lookup-dictionary` must call `ensureDefaultDictionary`, then `lookupDictionary`, and return a no-result object rather than throw for an unmatched text. `play-pronunciation` must reject empty text, call `browser.tts.getVoices()`, choose the first voice whose `lang` starts with `en` when present, and call `browser.tts.speak(text, { lang: 'en-US', voiceName })`. Convert rejected browser API promises to `TTS_UNAVAILABLE` or `TTS_FAILED`; do not write storage.
+Add `tts` to the existing permissions array, preserving all four Phase 1 permissions and adding nothing else. Route dictionary requests through the entry-store APIs. `lookup-dictionary` and `play-pronunciation` carry a saved entry ID; the background loads the entry and rejects missing or sentence entries before using its text. Lookup must call `ensureDefaultDictionary`, then `lookupDictionary`, and return a no-result object rather than throw for unmatched saved text. Pronunciation must call `browser.tts.getVoices()`, choose the first named voice whose `lang` starts with `en` and whose `remote` flag is not `true`, return `TTS_UNAVAILABLE` when none exists, and call `browser.tts.speak(text, { lang: 'en-US', voiceName })`. Convert rejected browser API promises to `TTS_UNAVAILABLE` or `TTS_FAILED`; do not write storage.
 
 - [ ] **Step 4: Run focused verification**
 
@@ -364,7 +364,7 @@ Expected: FAIL because the dictionary controls are absent.
 
 On dashboard load, request `list-entries` and `dictionary-status` independently. Add a labelled `<input type="file" accept="application/json,.json">`; read only the selected file with `await file.text()` and send `{ type: 'import-dictionary', text }`. Do not parse the file in React. Render status source name, attribution, and licence as ordinary text nodes.
 
-For selected `WordEntry` only, provide `Look up dictionary` and `Play pronunciation`. Lookup sends `{ type: 'lookup-dictionary', text: selected.text }`; display exact/base-form/component labels and each sense's part of speech and meanings as text. Display `No dictionary entry found.` for no result and concise feedback for default unavailable, import, lookup, or TTS failures.
+For selected `WordEntry` only, provide `Look up dictionary` and `Play pronunciation`. These actions send the selected entry ID, not its text; display exact/base-form/component labels and each sense's part of speech and meanings as text. Display `No dictionary entry found.` for no result and concise feedback for default unavailable, import, lookup, or TTS failures.
 
 Show `Use default dictionary` only when the status source is `imported`. Require `window.confirm('Replace the imported dictionary with the default dictionary?')` before sending `{ type: 'restore-default-dictionary' }`, then refresh status and clear stale lookup output. Do not put a download URL or any fetch call in the UI.
 

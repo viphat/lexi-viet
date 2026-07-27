@@ -91,20 +91,68 @@ describe('handleRequest', () => {
     await handleRequest({ type: 'import-dictionary', text: importedDictionary });
     const entriesBeforeLookup = await listEntries();
 
-    await expect(handleRequest({ type: 'lookup-dictionary', text: 'running' }))
+    await expect(handleRequest({ type: 'lookup-dictionary', entryId: 'word-1' }))
       .resolves.toMatchObject({ kind: 'base-form', headword: 'run' });
 
     expect(await listEntries()).toEqual(entriesBeforeLookup);
   });
 
   it('returns a normal no-result object for an unmatched lookup', async () => {
+    await mutateEntries((entries) => entries.push({
+      kind: 'word',
+      id: 'word-missing',
+      text: 'missing',
+      normalized: 'missing',
+      note: '',
+      tags: [],
+      occurrences: [],
+      createdAt: 1,
+      updatedAt: 1,
+      status: 'inbox',
+    }));
     await handleRequest({ type: 'import-dictionary', text: importedDictionary });
 
-    await expect(handleRequest({ type: 'lookup-dictionary', text: 'missing' }))
+    await expect(handleRequest({ type: 'lookup-dictionary', entryId: 'word-missing' }))
       .resolves.toEqual({ kind: 'none', query: 'missing' });
   });
 
+  it.each([
+    ['lookup-dictionary', 'sentence-1', 'ENTRY_NOT_WORD'],
+    ['lookup-dictionary', 'missing', 'ENTRY_NOT_FOUND'],
+    ['play-pronunciation', 'sentence-1', 'ENTRY_NOT_WORD'],
+    ['play-pronunciation', 'missing', 'ENTRY_NOT_FOUND'],
+  ] as const)('rejects %s for an unauthorized entry', async (type, entryId, code) => {
+    await mutateEntries((entries) => entries.push({
+      kind: 'sentence',
+      id: 'sentence-1',
+      text: 'Do not use this sentence.',
+      note: '',
+      tags: [],
+      source: {
+        sourceTitle: '', sourceUrl: '', sourceDomain: '', surrounding: '', capturedAt: 1,
+      },
+      createdAt: 1,
+      updatedAt: 1,
+      status: 'inbox',
+    }));
+
+    await expect(handleRequest({ type, entryId })).resolves.toEqual({ ok: false, code });
+    expect(chrome.tts.getVoices).not.toHaveBeenCalled();
+  });
+
   it('routes pronunciation requests to local English speech', async () => {
+    await mutateEntries((entries) => entries.push({
+      kind: 'word',
+      id: 'word-1',
+      text: 'take into account',
+      normalized: 'take into account',
+      note: '',
+      tags: [],
+      occurrences: [],
+      createdAt: 1,
+      updatedAt: 1,
+      status: 'inbox',
+    }));
     chrome.tts.getVoices = vi.fn().mockResolvedValue([
       { lang: 'en-GB', voiceName: 'English voice' },
     ]);
@@ -112,7 +160,7 @@ describe('handleRequest', () => {
 
     await expect(handleRequest({
       type: 'play-pronunciation',
-      text: 'take into account',
+      entryId: 'word-1',
     })).resolves.toEqual({ ok: true });
     expect(chrome.tts.speak).toHaveBeenCalledWith('take into account', {
       lang: 'en-US',

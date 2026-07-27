@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { convertFvdpRows, main } from '../scripts/convert-fvdp.mjs';
+import { parseDictionaryDocument } from '../src/lib/dictionary';
 
 describe('convertFvdpRows', () => {
   it('groups duplicate headwords into one V1 entry and preserves Vietnamese text', () => {
@@ -29,6 +30,19 @@ describe('convertFvdpRows', () => {
       { headword: 'hyphenated', senses: [{ meanings: ['-definition'] }] },
       { headword: 'bare hyphen', senses: [{ meanings: ['-'] }] },
     ]);
+  });
+
+  it('reconciles normalized headword collisions into an importable entry', () => {
+    const document = convertFvdpRows([
+      "Don't\t- không",
+      'ＤＯＮ’T\t- đừng',
+    ]);
+
+    expect(document.entries).toEqual([{
+      headword: "Don't",
+      senses: [{ meanings: ['không', 'đừng'] }],
+    }]);
+    expect(parseDictionaryDocument(JSON.stringify(document))).toMatchObject({ ok: true });
   });
 });
 

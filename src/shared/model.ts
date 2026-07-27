@@ -68,8 +68,13 @@ export type LexiVietRequest =
   | { type: 'patch-entry'; input: PatchEntryInput }
   | { type: 'open-dashboard' }
   | DictionaryRuntimeRequest
-  | { type: 'play-pronunciation'; text: string };
+  | { type: 'play-pronunciation'; entryId: string };
+
+export type EntryWordActionErrorCode = 'ENTRY_NOT_FOUND' | 'ENTRY_NOT_WORD';
 
 export type PronunciationResult =
   | { ok: true }
-  | { ok: false; code: 'TTS_UNAVAILABLE' | 'TTS_FAILED' };
+  | {
+      ok: false;
+      code: 'TTS_UNAVAILABLE' | 'TTS_FAILED' | EntryWordActionErrorCode;
+    };

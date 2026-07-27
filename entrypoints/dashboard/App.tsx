@@ -286,14 +286,16 @@ export function DashboardApp() {
     setLookupResult(null);
     try {
       const result = await browser.runtime.sendMessage({
-        type: 'lookup-dictionary', text: selected.text,
+        type: 'lookup-dictionary', entryId: selected.id,
       }) as DictionaryLookupRuntimeResult;
       if (generation !== lookupGeneration.current) return;
 
       if ('ok' in result) {
         setDictionaryFeedback({
           kind: 'error',
-          message: 'The default dictionary is unavailable. Import a dictionary to look up entries.',
+          message: result.code === 'DEFAULT_UNAVAILABLE'
+            ? 'The default dictionary is unavailable. Import a dictionary to look up entries.'
+            : 'This word entry is no longer available.',
         });
         return;
       }
@@ -310,7 +312,7 @@ export function DashboardApp() {
     setDictionaryFeedback(null);
     try {
       const result = await browser.runtime.sendMessage({
-        type: 'play-pronunciation', text: selected.text,
+        type: 'play-pronunciation', entryId: selected.id,
       }) as PronunciationResult;
       if (result.ok) {
         setDictionaryFeedback({ kind: 'success', message: 'Pronunciation started.' });
@@ -367,6 +369,15 @@ export function DashboardApp() {
               <div><dt>Source</dt><dd>{dictionaryStatus.attribution.name}</dd></div>
               <div><dt>Attribution</dt><dd>{dictionaryStatus.attribution.attribution}</dd></div>
               <div><dt>Licence</dt><dd>{dictionaryStatus.attribution.license}</dd></div>
+              <div><dt>Entries</dt><dd>{dictionaryStatus.entryCount}</dd></div>
+              <div>
+                <dt>Activated</dt>
+                <dd>
+                  <time dateTime={new Date(dictionaryStatus.activatedAt).toISOString()}>
+                    {new Date(dictionaryStatus.activatedAt).toLocaleString()}
+                  </time>
+                </dd>
+              </div>
             </dl>
           ) : (
             <p>The default dictionary is currently unavailable. Import a compatible local JSON dictionary to enable lookup.</p>

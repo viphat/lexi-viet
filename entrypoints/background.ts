@@ -4,6 +4,7 @@ import { captureEntry } from '../src/lib/capture-service';
 import { lookupDictionary } from '../src/lib/dictionary';
 import {
   ensureDefaultDictionary,
+  getEntry,
   getActiveDictionary,
   getDictionaryStatus,
   importDictionary,
@@ -13,6 +14,13 @@ import {
 } from '../src/lib/entry-store';
 import { playPronunciation } from '../src/lib/pronunciation';
 import type { LexiVietRequest } from '../src/shared/model';
+
+async function getWordEntry(entryId: string) {
+  const entry = await getEntry(entryId);
+  if (!entry) return { ok: false as const, code: 'ENTRY_NOT_FOUND' as const };
+  if (entry.kind !== 'word') return { ok: false as const, code: 'ENTRY_NOT_WORD' as const };
+  return { ok: true as const, entry };
+}
 
 export async function handleRequest(
   request: LexiVietRequest,
@@ -40,15 +48,21 @@ export async function handleRequest(
     case 'restore-default-dictionary':
       return restoreDefaultDictionary();
     case 'lookup-dictionary': {
+      const entryResult = await getWordEntry(request.entryId);
+      if (!entryResult.ok) return entryResult;
+
       const ensured = await ensureDefaultDictionary();
       if (!ensured.ok) return ensured;
 
       const dictionary = await getActiveDictionary();
       if (!dictionary) return { ok: false, code: 'DEFAULT_UNAVAILABLE' };
-      return lookupDictionary(dictionary, request.text);
+      return lookupDictionary(dictionary, entryResult.entry.text);
     }
-    case 'play-pronunciation':
-      return playPronunciation(request.text);
+    case 'play-pronunciation': {
+      const entryResult = await getWordEntry(request.entryId);
+      if (!entryResult.ok) return entryResult;
+      return playPronunciation(entryResult.entry.text);
+    }
   }
 }
 

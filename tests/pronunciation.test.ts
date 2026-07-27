@@ -11,9 +11,10 @@ beforeEach(() => {
 });
 
 describe('playPronunciation', () => {
-  it('requests local English speech with the first English voice', async () => {
+  it('requests speech with the first named local English voice', async () => {
     chrome.tts.getVoices = vi.fn().mockResolvedValue([
       { lang: 'vi-VN', voiceName: 'Vietnamese voice' },
+      { lang: 'en-US', voiceName: 'Remote English voice', remote: true },
       { lang: 'en-GB', voiceName: 'First English voice' },
       { lang: 'en-US', voiceName: 'Second English voice' },
     ]);
@@ -26,17 +27,19 @@ describe('playPronunciation', () => {
     });
   });
 
-  it('uses the browser default voice when no English voice is reported', async () => {
+  it('returns unavailable when no named local English voice is reported', async () => {
     chrome.tts.getVoices = vi.fn().mockResolvedValue([
       { lang: 'vi-VN', voiceName: 'Vietnamese voice' },
+      { lang: 'en-US', voiceName: 'Remote English voice', remote: true },
+      { lang: 'en-AU', remote: false },
     ]);
     chrome.tts.speak = vi.fn().mockResolvedValue(undefined);
 
-    await expect(playPronunciation('run')).resolves.toEqual({ ok: true });
-    expect(chrome.tts.speak).toHaveBeenCalledWith('run', {
-      lang: 'en-US',
-      voiceName: undefined,
+    await expect(playPronunciation('run')).resolves.toEqual({
+      ok: false,
+      code: 'TTS_UNAVAILABLE',
     });
+    expect(chrome.tts.speak).not.toHaveBeenCalled();
   });
 
   it('returns unavailable when the browser cannot enumerate voices', async () => {
@@ -51,7 +54,9 @@ describe('playPronunciation', () => {
   });
 
   it('returns failed when speech playback rejects', async () => {
-    chrome.tts.getVoices = vi.fn().mockResolvedValue([]);
+    chrome.tts.getVoices = vi.fn().mockResolvedValue([
+      { lang: 'en-US', voiceName: 'Local English voice', remote: false },
+    ]);
     chrome.tts.speak = vi.fn().mockRejectedValue(new Error('Playback failed'));
 
     await expect(playPronunciation('run')).resolves.toEqual({

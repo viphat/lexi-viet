@@ -11,7 +11,13 @@ export async function playPronunciation(text: string): Promise<PronunciationResu
     return { ok: false, code: 'TTS_UNAVAILABLE' };
   }
 
-  const voiceName = voices.find(({ lang }) => lang?.startsWith('en'))?.voiceName;
+  const voiceName = voices.find(({ lang, remote, voiceName }) =>
+    lang?.toLowerCase().startsWith('en')
+    && remote !== true
+    && Boolean(voiceName?.trim()),
+  )?.voiceName;
+  if (!voiceName) return { ok: false, code: 'TTS_UNAVAILABLE' };
+
   try {
     await browser.tts.speak(text, { lang: 'en-US', voiceName });
     return { ok: true };
