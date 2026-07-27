@@ -53,6 +53,20 @@ describe('playPronunciation', () => {
     expect(chrome.tts.speak).not.toHaveBeenCalled();
   });
 
+  it('returns unavailable when a local English voice has no extension id', async () => {
+    chrome.tts.getVoices = vi.fn().mockResolvedValue([
+      { lang: 'en-US', voiceName: 'Unnamed engine voice', remote: false },
+      { lang: 'en-GB', voiceName: 'Blank engine voice', extensionId: '  ', remote: false },
+    ]);
+    chrome.tts.speak = vi.fn().mockResolvedValue(undefined);
+
+    await expect(playPronunciation('run')).resolves.toEqual({
+      ok: false,
+      code: 'TTS_UNAVAILABLE',
+    });
+    expect(chrome.tts.speak).not.toHaveBeenCalled();
+  });
+
   it('returns unavailable when the browser cannot enumerate voices', async () => {
     chrome.tts.getVoices = vi.fn().mockRejectedValue(new Error('TTS unavailable'));
     chrome.tts.speak = vi.fn();
@@ -66,7 +80,12 @@ describe('playPronunciation', () => {
 
   it('returns failed when speech playback rejects', async () => {
     chrome.tts.getVoices = vi.fn().mockResolvedValue([
-      { lang: 'en-US', voiceName: 'Local English voice', remote: false },
+      {
+        lang: 'en-US',
+        voiceName: 'Local English voice',
+        extensionId: 'local-engine',
+        remote: false,
+      },
     ]);
     chrome.tts.speak = vi.fn().mockRejectedValue(new Error('Playback failed'));
 

@@ -198,9 +198,10 @@ Phase 2 adds the `tts` manifest permission. Clicking `Play pronunciation`
 sends the saved entry ID through a typed background request. The background
 loads and authorizes a `WordEntry`, then calls `chrome.tts.speak` with its
 source text and an explicit named English (`en`) voice whose `remote` flag is
-not `true`. The speech request preserves that selected voice's `voiceName` and
-`extensionId`, so Chrome cannot resolve a duplicate name to another engine. If
-no such local voice is reported, pronunciation is unavailable.
+not `true` and whose `extensionId` is non-empty. The speech request preserves
+that selected voice's `voiceName` and `extensionId`, so Chrome cannot resolve a
+duplicate name to another engine. If no such fully identified local voice is
+reported, pronunciation is unavailable.
 It never calls a remote service and never stores generated audio or playback
 history.
 
