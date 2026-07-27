@@ -10,8 +10,11 @@ AI, or speech network service.
 
 ## Scope
 
+- Ship the Free Vietnamese Dictionary Project (FVDP) English-to-Vietnamese
+  109k dictionary as the initial offline dictionary, subject to the licensing
+  gate below.
 - Import one learner-selected, provider-neutral JSON dictionary document from
-  the dashboard.
+  the dashboard to replace the active dictionary.
 - Validate, normalize, and atomically replace a separate local dictionary
   index.
 - Look up selected Phase 1 word/phrase entries with deterministic precedence.
@@ -20,8 +23,9 @@ AI, or speech network service.
 
 ## Non-goals
 
-- Bundled starter dictionaries, automatic downloads, remote lookup, or host
-  permissions.
+- In-extension downloads, remote lookup, host permissions, or background
+  refreshes. Kaikki/Wiktextract is downloaded outside LexiViet and imported as
+  a local file.
 - Vietnamese-to-English lookup, dictionary editing, dictionary merging, or
   multiple simultaneously active dictionaries.
 - Translation, AI enrichment, audio recording/cache, review scheduling,
@@ -40,6 +44,33 @@ AI, or speech network service.
   or a URL.
 - Phase 2 may add only the `tts` manifest permission. It adds no host
   permissions, network code, or dependencies.
+- A bundled FVDP artifact cannot ship until its original distribution terms,
+  copyright notice, and all required attribution/licence text have been
+  recorded in the repository and reviewed for redistribution compatibility.
+
+## Dictionary sources and attribution
+
+On a fresh install, LexiViet activates a converted FVDP English-to-Vietnamese
+109k dictionary stored as a packaged extension asset. It is small enough to be
+a practical offline default and provides immediate lookup without an import.
+The build-time conversion preserves source headwords, Vietnamese definitions,
+and any safely representable part-of-speech information; it does not preserve
+or render source HTML.
+
+The repository must contain a source notice and the exact applicable licence
+text before the FVDP artifact is included in a release. The notice is visible
+from the dashboard dictionary status area and identifies FVDP as the active
+source. If that licence review cannot establish redistribution permission,
+the artifact is not bundled and the release uses the existing local-file
+import-only behavior instead.
+
+Kaikki/Wiktextract is an advanced second source, not a feature that LexiViet
+downloads. A maintainer-provided converter filters the Vietnamese Wiktionary
+extract to English entries and emits the same LexiViet JSON format. Learners
+download a generated file outside the extension, then select it through the
+normal local import control. The converter and generated source notice must
+preserve the applicable Vietnamese Wiktionary CC BY-SA attribution and
+share-alike obligations.
 
 ## Dictionary interchange format
 
@@ -81,23 +112,28 @@ document unambiguous and prevents input ordering from changing lookup results.
 
 The persisted dictionary is separate from the `entries` collection and is
 owned by the entry store. It holds a validated index and lightweight status
-metadata: document format/version, indexed entries, entry count, and imported
-timestamp. It does not duplicate learner entries or mutate their optional
-future fields.
+metadata: document format/version, source (`fvdp-default` or `imported`),
+source notice, indexed entries, entry count, and activation timestamp. It
+does not duplicate learner entries or mutate their optional future fields.
 
-1. The dashboard file input lets the learner choose a local JSON file.
-2. The dashboard reads that selected file as text and sends the text in a
+1. On first dictionary status or lookup request, the background asks the entry
+   store to activate the packaged FVDP default only when no active dictionary
+   record exists. An existing user import is never overwritten by this step.
+2. The dashboard file input lets the learner choose a local JSON file.
+3. The dashboard reads that selected file as text and sends the text in a
    typed message to the background service worker.
-3. The background validates the entire document, derives headword and
+4. The background validates the entire document, derives headword and
    inflection indexes, and asks the entry store to atomically replace only the
-   dictionary record.
-4. The background returns dictionary status on success, or a specific,
+   active dictionary record with source `imported`.
+5. The background returns dictionary status on success, or a specific,
    recoverable English error on failure.
-5. If parsing or validation fails, the existing dictionary record remains
+6. If parsing or validation fails, the existing dictionary record remains
    unchanged.
 
-The dashboard can request dictionary status on load. It shows whether a
-dictionary is available, its entry count, and when it was imported.
+The dashboard can request dictionary status on load. It shows the active
+source, its entry count, activation time, and required source notice. An
+explicit `Use default dictionary` action restores the packaged FVDP index;
+this action asks for confirmation because it replaces an active import.
 
 ## Lookup contract
 
@@ -130,8 +166,10 @@ Markdown renderer, linkification, or URL navigation.
 ## Dashboard experience
 
 The dashboard gains a small Dictionary area with a file picker, current index
-status, and inline success or error feedback. Importing is explicit; no
-dictionary file is read until the learner selects it.
+status, source notice, a `Use default dictionary` action, and inline success
+or error feedback. Importing is explicit; no dictionary file is read until the
+learner selects it. The UI describes Kaikki only as a file to download outside
+the extension and import locally; it offers no download link or network call.
 
 For a selected word or phrase, the entry detail gains a Dictionary section:
 
@@ -163,6 +201,9 @@ request through the typed API.
 - No selected file, unreadable file, malformed JSON, unsupported format or
   version, and invalid records display specific import feedback.
 - A rejected import does not replace a previously usable dictionary.
+- An imported dictionary remains active across restarts and cannot be replaced
+  by automatic default seeding; only the confirmed restore action can replace
+  it with FVDP.
 - A missing dictionary and an unmatched entry are normal, non-error lookup
   states.
 - Runtime message failures use concise recoverable dashboard feedback.
@@ -173,18 +214,22 @@ request through the typed API.
 
 Unit tests cover strict document validation, normalization, duplicate/conflict
 rejection, atomic preservation of the old dictionary after a failed import,
-status metadata, and every lookup precedence path: exact headword, base form,
-phrase component headword, phrase component inflection, and no result.
+default seeding only when storage is empty, non-overwrite of an import, an
+explicit default restore, status/source metadata, and every lookup precedence
+path: exact headword, base form, phrase component headword, phrase component
+inflection, and no result.
 
-Background tests cover typed import, status, lookup, and pronunciation
-handlers, including sentence rejection and TTS failure. Dashboard component
-tests cover import feedback, status display, lookup labels/results, plain-text
-definition rendering, no-result/missing-index states, and the pronunciation
-request. Configuration tests assert `tts` is present and no network-related
-permission is introduced.
+Background tests cover typed import, status, default restore, lookup, and
+pronunciation handlers, including sentence rejection and TTS failure.
+Dashboard component tests cover default-source status, attribution, import and
+restore feedback, lookup labels/results, plain-text definition rendering,
+no-result/missing-index states, and the pronunciation request. Configuration
+tests assert `tts` is present and no network-related permission is introduced.
 
-Phase 2 is accepted when an imported valid dictionary can be queried offline;
-its original Vietnamese definition text is displayed safely; lookup follows
-the documented precedence; an invalid replacement leaves the prior index
-usable; explicit local pronunciation behaves recoverably; and `npm run
-typecheck`, `npm run test:run`, and `npm run build` pass.
+Phase 2 is accepted when a license-cleared FVDP dictionary is available on a
+fresh install; a valid imported dictionary can replace it offline; its
+original Vietnamese definition text is displayed safely; lookup follows the
+documented precedence; an invalid replacement leaves the prior index usable;
+an import persists until explicitly restored to the default; explicit local
+pronunciation behaves recoverably; and `npm run typecheck`, `npm run
+test:run`, and `npm run build` pass.
