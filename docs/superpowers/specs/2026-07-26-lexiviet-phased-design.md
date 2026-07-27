@@ -19,8 +19,8 @@ that later features cannot overwrite existing capture data.
   permission.
 - The background service worker owns all persisted mutations. UI code must not
   read a whole inbox and write back a stale copy.
-- User-facing text is available in Vietnamese and English; Vietnamese is the
-  default UI language.
+- Phase 1 ships English labels only. Vietnamese localization is deferred to a
+  later phase alongside Vietnamese dictionary and study insight surfaces.
 - Browser, blank, and extension pages may retain selected text but have blank
   source metadata.
 
