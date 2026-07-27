@@ -154,7 +154,7 @@ describe('handleRequest', () => {
       status: 'inbox',
     }));
     chrome.tts.getVoices = vi.fn().mockResolvedValue([
-      { lang: 'en-GB', voiceName: 'English voice' },
+      { lang: 'en-GB', voiceName: 'English voice', extensionId: 'local-engine' },
     ]);
     chrome.tts.speak = vi.fn().mockResolvedValue(undefined);
 
@@ -165,6 +165,7 @@ describe('handleRequest', () => {
     expect(chrome.tts.speak).toHaveBeenCalledWith('take into account', {
       lang: 'en-US',
       voiceName: 'English voice',
+      extensionId: 'local-engine',
     });
   });
 });

@@ -14,8 +14,18 @@ describe('playPronunciation', () => {
   it('requests speech with the first named local English voice', async () => {
     chrome.tts.getVoices = vi.fn().mockResolvedValue([
       { lang: 'vi-VN', voiceName: 'Vietnamese voice' },
-      { lang: 'en-US', voiceName: 'Remote English voice', remote: true },
-      { lang: 'en-GB', voiceName: 'First English voice' },
+      {
+        lang: 'en-US',
+        voiceName: 'First English voice',
+        extensionId: 'remote-engine',
+        remote: true,
+      },
+      {
+        lang: 'en-GB',
+        voiceName: 'First English voice',
+        extensionId: 'local-engine',
+        remote: false,
+      },
       { lang: 'en-US', voiceName: 'Second English voice' },
     ]);
     chrome.tts.speak = vi.fn().mockResolvedValue(undefined);
@@ -24,6 +34,7 @@ describe('playPronunciation', () => {
     expect(chrome.tts.speak).toHaveBeenCalledWith('take into account', {
       lang: 'en-US',
       voiceName: 'First English voice',
+      extensionId: 'local-engine',
     });
   });
 
