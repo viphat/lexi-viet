@@ -1,0 +1,209 @@
+import { describe, expect, it } from 'vitest';
+import { buildDictionaryIndex, lookupDictionary, parseDictionaryDocument } from '../src/lib/dictionary';
+import type { DictionaryDocumentV1 } from '../src/shared/dictionary';
+
+const text = JSON.stringify({
+  format: 'lexiviet.dictionary', version: 1,
+  source: { name: 'Test', attribution: 'Test attribution', license: 'Test licence' },
+  entries: [
+    { headword: 'take into account', senses: [{ meanings: ['cân nhắc'] }] },
+    { headword: 'run', inflections: ['running'], senses: [{ meanings: ['chạy'] }] },
+    { headword: 'account', senses: [{ meanings: ['tài khoản'] }] },
+  ],
+});
+
+describe('dictionary parsing and lookup', () => {
+  it('rejects malformed JSON and unsupported document versions', () => {
+    expect(parseDictionaryDocument('{')).toEqual({ ok: false, code: 'INVALID_JSON' });
+    expect(parseDictionaryDocument(JSON.stringify({ format: 'lexiviet.dictionary', version: 2 })))
+      .toEqual({ ok: false, code: 'UNSUPPORTED_DOCUMENT' });
+  });
+
+  it.each([
+    ['name', ''],
+    ['attribution', '   '],
+    ['license', 1],
+  ])('rejects invalid source %s attribution', (field, invalidValue) => {
+    const document = JSON.parse(text) as Record<string, unknown>;
+    document.source = {
+      name: 'Test',
+      attribution: 'Test attribution',
+      license: 'Test licence',
+      [field]: invalidValue,
+    };
+
+    expect(parseDictionaryDocument(JSON.stringify(document)))
+      .toEqual({ ok: false, code: 'INVALID_ENTRY' });
+  });
+
+  it.each([
+    { headword: '', senses: [{ meanings: ['nghĩa'] }] },
+    { headword: 'word', senses: [] },
+    { headword: 'word', senses: [{ meanings: [] }] },
+    { headword: 'word', senses: [{ meanings: [' '] }] },
+    { headword: 'word', senses: [{ meanings: ['nghĩa'], partOfSpeech: '' }] },
+    { headword: 'word', senses: [{ meanings: ['nghĩa'] }], inflections: [''] },
+  ])('rejects an invalid entry %#', (entry) => {
+    const document = JSON.parse(text) as Record<string, unknown>;
+    document.entries = [entry];
+
+    expect(parseDictionaryDocument(JSON.stringify(document)))
+      .toEqual({ ok: false, code: 'INVALID_ENTRY' });
+  });
+
+  it('prefers a phrase headword over its components', () => {
+    const parsed = parseDictionaryDocument(text);
+    if (!parsed.ok) throw new Error('expected valid document');
+    expect(lookupDictionary(buildDictionaryIndex(parsed.document, 'imported', 1), 'take into account'))
+      .toMatchObject({ kind: 'exact', headword: 'take into account' });
+  });
+
+  it('labels a single-word inflection as a base form', () => {
+    const parsed = parseDictionaryDocument(text);
+    if (!parsed.ok) throw new Error('expected valid document');
+    expect(lookupDictionary(buildDictionaryIndex(parsed.document, 'imported', 1), 'running'))
+      .toMatchObject({ kind: 'base-form', headword: 'run' });
+  });
+
+  it('returns an exact single-word headword', () => {
+    const parsed = parseDictionaryDocument(text);
+    if (!parsed.ok) throw new Error('expected valid document');
+
+    expect(lookupDictionary(buildDictionaryIndex(parsed.document, 'imported', 1), 'RUN'))
+      .toEqual({
+        kind: 'exact',
+        query: 'RUN',
+        headword: 'run',
+        senses: [{ meanings: ['chạy'] }],
+      });
+  });
+
+  it('returns component headwords and base forms in source-text order', () => {
+    const parsed = parseDictionaryDocument(text);
+    if (!parsed.ok) throw new Error('expected valid document');
+
+    expect(lookupDictionary(buildDictionaryIndex(parsed.document, 'imported', 1), 'running account missing'))
+      .toEqual({
+        kind: 'component',
+        query: 'running account missing',
+        matches: [
+          {
+            kind: 'component-base-form',
+            query: 'running',
+            headword: 'run',
+            senses: [{ meanings: ['chạy'] }],
+          },
+          {
+            kind: 'component',
+            query: 'account',
+            headword: 'account',
+            senses: [{ meanings: ['tài khoản'] }],
+          },
+        ],
+      });
+  });
+
+  it('does not use component fallback for a single unmatched word', () => {
+    const parsed = parseDictionaryDocument(text);
+    if (!parsed.ok) throw new Error('expected valid document');
+
+    expect(lookupDictionary(buildDictionaryIndex(parsed.document, 'imported', 1), 'missing'))
+      .toEqual({ kind: 'none', query: 'missing' });
+  });
+
+  it('preserves punctuation as part of normalized lookup keys', () => {
+    const punctuationText = JSON.stringify({
+      format: 'lexiviet.dictionary',
+      version: 1,
+      source: { name: 'Test', attribution: 'Test attribution', license: 'Test licence' },
+      entries: [{ headword: 'run!', senses: [{ meanings: ['chạy!'] }] }],
+    });
+    const parsed = parseDictionaryDocument(punctuationText);
+    if (!parsed.ok) throw new Error('expected valid document');
+    const index = buildDictionaryIndex(parsed.document, 'imported', 1);
+
+    expect(lookupDictionary(index, 'RUN!')).toMatchObject({ kind: 'exact', headword: 'run!' });
+    expect(lookupDictionary(index, 'run')).toEqual({ kind: 'none', query: 'run' });
+  });
+
+  it('preserves validated source strings as plain serializable data', () => {
+    const plainTextDocument = JSON.stringify({
+      format: 'lexiviet.dictionary',
+      version: 1,
+      source: {
+        name: '<img src=x onerror=alert(1)>',
+        attribution: '**not Markdown**',
+        license: ' javascript:alert(1) ',
+      },
+      entries: [{
+        headword: '<b>word</b>',
+        inflections: ['<i>words</i>'],
+        senses: [{ meanings: ['<script>alert(1)</script>'], partOfSpeech: '<em>noun</em>' }],
+      }],
+    });
+    const parsed = parseDictionaryDocument(plainTextDocument);
+    if (!parsed.ok) throw new Error('expected valid document');
+    const index = buildDictionaryIndex(parsed.document, 'imported', 42);
+
+    expect(parsed.document.source).toEqual({
+      name: '<img src=x onerror=alert(1)>',
+      attribution: '**not Markdown**',
+      license: ' javascript:alert(1) ',
+    });
+    expect(lookupDictionary(index, '<I>WORDS</I>')).toEqual({
+      kind: 'base-form',
+      query: '<I>WORDS</I>',
+      headword: '<b>word</b>',
+      senses: [{ meanings: ['<script>alert(1)</script>'], partOfSpeech: '<em>noun</em>' }],
+    });
+    expect(JSON.parse(JSON.stringify(index))).toMatchObject({
+      source: 'imported',
+      activatedAt: 42,
+      entryCount: 1,
+    });
+  });
+
+  it('does not mutate the parsed document during lookup', () => {
+    const parsed = parseDictionaryDocument(text);
+    if (!parsed.ok) throw new Error('expected valid document');
+    const before = JSON.stringify(parsed.document);
+
+    lookupDictionary(buildDictionaryIndex(parsed.document, 'imported', 1), 'running account');
+
+    expect(JSON.stringify(parsed.document)).toBe(before);
+  });
+
+  it('indexes prototype-shaped text without exposing object prototypes', () => {
+    const document: DictionaryDocumentV1 = {
+      format: 'lexiviet.dictionary',
+      version: 1,
+      source: { name: 'Test', attribution: 'Test attribution', license: 'Test licence' },
+      entries: [{ headword: '__proto__', senses: [{ meanings: ['prototype'] }] }],
+    };
+    const parsed = parseDictionaryDocument(JSON.stringify(document));
+    if (!parsed.ok) throw new Error('expected valid document');
+
+    expect(lookupDictionary(buildDictionaryIndex(parsed.document, 'imported', 1), '__proto__'))
+      .toMatchObject({ kind: 'exact', headword: '__proto__' });
+  });
+
+  it('rejects a document with duplicate normalized keys without producing an index', () => {
+    expect(parseDictionaryDocument(text.replace('"account"', '"RUNNING"')))
+      .toEqual({ ok: false, code: 'DUPLICATE_KEY' });
+  });
+
+  it('rejects duplicate keys after NFKC, apostrophe, whitespace, and case normalization', () => {
+    const document = {
+      format: 'lexiviet.dictionary',
+      version: 1,
+      source: { name: 'Test', attribution: 'Test attribution', license: 'Test licence' },
+      entries: [
+        { headword: "don't", senses: [{ meanings: ['không'] }] },
+        { headword: 'ＤＯＮ’T', senses: [{ meanings: ['trùng'] }] },
+      ],
+    };
+
+    expect(parseDictionaryDocument(JSON.stringify(document)))
+      .toEqual({ ok: false, code: 'DUPLICATE_KEY' });
+  });
+});
