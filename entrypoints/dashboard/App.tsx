@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ChangeEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { browser } from 'wxt/browser';
 import type {
   DictionaryDefaultRuntimeResult,
@@ -92,23 +92,25 @@ function SenseList({ senses }: { senses: DictionarySense[] }) {
 
 function DictionaryMatch({
   kind,
+  query,
   headword,
   senses,
 }: {
   kind: 'exact' | 'base-form' | 'component' | 'component-base-form';
+  query: string;
   headword: string;
   senses: DictionarySense[];
 }) {
-  const label = {
-    exact: 'Exact match',
-    'base-form': 'Base-form match',
-    component: 'Component match',
-    'component-base-form': 'Component base-form match',
+  const heading = {
+    exact: `Exact match: ${headword}`,
+    'base-form': `Base-form match: ${headword}`,
+    component: `Component: ${query}`,
+    'component-base-form': `Component base form: ${query} -> ${headword}`,
   }[kind];
 
   return (
     <article className="dictionary-match">
-      <h4>{label}: {headword}</h4>
+      <h4>{heading}</h4>
       <SenseList senses={senses} />
     </article>
   );
@@ -127,6 +129,7 @@ function LookupDetail({ result }: { result: DictionaryLookupResult }) {
           <DictionaryMatch
             key={`${match.query}-${match.headword}-${index}`}
             kind={match.kind}
+            query={match.query}
             headword={match.headword}
             senses={match.senses}
           />
@@ -137,7 +140,12 @@ function LookupDetail({ result }: { result: DictionaryLookupResult }) {
 
   return (
     <div className="lookup-result">
-      <DictionaryMatch kind={result.kind} headword={result.headword} senses={result.senses} />
+      <DictionaryMatch
+        kind={result.kind}
+        query={result.query}
+        headword={result.headword}
+        senses={result.senses}
+      />
     </div>
   );
 }
@@ -160,6 +168,12 @@ export function DashboardApp() {
   const [dictionaryStatus, setDictionaryStatus] = useState<DictionaryStatus | null>(null);
   const [lookupResult, setLookupResult] = useState<DictionaryLookupResult | null>(null);
   const [dictionaryFeedback, setDictionaryFeedback] = useState<DictionaryFeedback | null>(null);
+  const lookupGeneration = useRef(0);
+
+  const invalidateLookup = () => {
+    lookupGeneration.current += 1;
+    setLookupResult(null);
+  };
 
   const refreshDictionaryStatus = async () => {
     try {
@@ -202,11 +216,6 @@ export function DashboardApp() {
     }
   }, [selected]);
 
-  useEffect(() => {
-    setLookupResult(null);
-    setDictionaryFeedback(null);
-  }, [selectedId]);
-
   const patch = async (input: PatchEntryInput) => {
     setError('');
     try {
@@ -226,6 +235,7 @@ export function DashboardApp() {
     const file = input.files?.[0];
     if (!file) return;
 
+    invalidateLookup();
     setDictionaryFeedback(null);
     try {
       const text = await file.text();
@@ -238,7 +248,6 @@ export function DashboardApp() {
       }
 
       setDictionaryStatus(result.status);
-      setLookupResult(null);
       setDictionaryFeedback({ kind: 'success', message: 'Dictionary imported.' });
     } catch {
       setDictionaryFeedback({ kind: 'error', message: 'Could not import the selected dictionary.' });
@@ -250,8 +259,8 @@ export function DashboardApp() {
   const restoreDefaultDictionary = async () => {
     if (!window.confirm('Replace the imported dictionary with the default dictionary?')) return;
 
+    invalidateLookup();
     setDictionaryFeedback(null);
-    setLookupResult(null);
     try {
       const result = await browser.runtime.sendMessage({
         type: 'restore-default-dictionary',
@@ -271,12 +280,16 @@ export function DashboardApp() {
   const lookupDictionary = async () => {
     if (!selected || selected.kind !== 'word') return;
 
+    const generation = lookupGeneration.current + 1;
+    lookupGeneration.current = generation;
     setDictionaryFeedback(null);
     setLookupResult(null);
     try {
       const result = await browser.runtime.sendMessage({
         type: 'lookup-dictionary', text: selected.text,
       }) as DictionaryLookupRuntimeResult;
+      if (generation !== lookupGeneration.current) return;
+
       if ('ok' in result) {
         setDictionaryFeedback({
           kind: 'error',
@@ -286,6 +299,7 @@ export function DashboardApp() {
       }
       setLookupResult(result);
     } catch {
+      if (generation !== lookupGeneration.current) return;
       setDictionaryFeedback({ kind: 'error', message: 'Could not look up this entry.' });
     }
   };
@@ -391,7 +405,11 @@ export function DashboardApp() {
                 <li key={entry.id}>
                   <button
                     className={entry.id === selectedId ? 'selected' : ''}
-                    onClick={() => setSelectedId(entry.id)}
+                    onClick={() => {
+                      invalidateLookup();
+                      setDictionaryFeedback(null);
+                      setSelectedId(entry.id);
+                    }}
                     type="button"
                   >
                     <span>{entry.text}</span>

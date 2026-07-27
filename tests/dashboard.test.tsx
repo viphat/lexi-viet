@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DashboardApp } from '../entrypoints/dashboard/App';
@@ -7,6 +7,20 @@ const wordEntry = {
   id: 'w1', kind: 'word' as const, text: 'running account',
   normalized: 'running account', note: '', tags: ['work'],
   occurrences: [], status: 'inbox' as const, createdAt: 1, updatedAt: 1,
+};
+
+const secondWordEntry = {
+  ...wordEntry,
+  id: 'w2',
+  text: 'second word',
+  normalized: 'second word',
+};
+
+const staleLookupResult = {
+  kind: 'exact' as const,
+  query: 'running account',
+  headword: 'running account',
+  senses: [{ meanings: ['stale meaning'] }],
 };
 
 const sentenceEntry = {
@@ -60,6 +74,14 @@ function installBasicRuntime(options?: {
     if (request.type === 'dictionary-status') return options?.status ?? { available: false };
     return options?.extra?.(request);
   });
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((resolvePromise) => {
+    resolve = resolvePromise;
+  });
+  return { promise, resolve };
 }
 
 afterEach(() => {
@@ -200,8 +222,8 @@ describe('DashboardApp', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Look up dictionary' }));
 
-    expect(await screen.findByText('Component base-form match: run')).not.toBeNull();
-    expect(screen.getByText('Component match: account')).not.toBeNull();
+    expect(await screen.findByText('Component base form: running -> run')).not.toBeNull();
+    expect(screen.getByText('Component: account')).not.toBeNull();
     expect(screen.getByText('chạy')).not.toBeNull();
     expect(screen.getByText('tài khoản')).not.toBeNull();
   });
@@ -234,6 +256,81 @@ describe('DashboardApp', () => {
 
     expect((await screen.findByRole('alert')).textContent)
       .toContain('The default dictionary is unavailable. Import a dictionary to look up entries.');
+  });
+
+  it('ignores a pending lookup response after selecting another entry', async () => {
+    const pendingLookup = deferred<typeof staleLookupResult>();
+    installBasicRuntime({
+      entries: [wordEntry, secondWordEntry],
+      status: importedStatus,
+      extra: (request) => request.type === 'lookup-dictionary' ? pendingLookup.promise : undefined,
+    });
+    const user = userEvent.setup();
+    render(<DashboardApp />);
+
+    await user.click(await screen.findByRole('button', { name: 'Look up dictionary' }));
+    await user.click(screen.getByRole('button', { name: /second word/i }));
+    await act(async () => {
+      pendingLookup.resolve(staleLookupResult);
+      await pendingLookup.promise;
+    });
+
+    expect(screen.queryByText('stale meaning')).toBeNull();
+  });
+
+  it('ignores a pending lookup response after importing a dictionary', async () => {
+    const pendingLookup = deferred<typeof staleLookupResult>();
+    installBasicRuntime({
+      status: importedStatus,
+      extra: (request) => {
+        if (request.type === 'lookup-dictionary') return pendingLookup.promise;
+        if (request.type === 'import-dictionary') return { ok: true, status: importedStatus };
+        return undefined;
+      },
+    });
+    const user = userEvent.setup();
+    render(<DashboardApp />);
+
+    await user.click(await screen.findByRole('button', { name: 'Look up dictionary' }));
+    await user.upload(
+      screen.getByLabelText('Import dictionary'),
+      new File(['{}'], 'dictionary.json', { type: 'application/json' }),
+    );
+    expect(await screen.findByText('Dictionary imported.')).not.toBeNull();
+    await act(async () => {
+      pendingLookup.resolve(staleLookupResult);
+      await pendingLookup.promise;
+    });
+
+    expect(screen.queryByText('stale meaning')).toBeNull();
+  });
+
+  it('ignores a pending lookup response after restoring the default dictionary', async () => {
+    const pendingLookup = deferred<typeof staleLookupResult>();
+    let status = importedStatus as typeof importedStatus | typeof defaultStatus;
+    installRuntime((request) => {
+      if (request.type === 'list-entries') return [wordEntry];
+      if (request.type === 'dictionary-status') return status;
+      if (request.type === 'lookup-dictionary') return pendingLookup.promise;
+      if (request.type === 'restore-default-dictionary') {
+        status = defaultStatus;
+        return { ok: true, status: defaultStatus };
+      }
+      return undefined;
+    });
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const user = userEvent.setup();
+    render(<DashboardApp />);
+
+    await user.click(await screen.findByRole('button', { name: 'Look up dictionary' }));
+    await user.click(screen.getByRole('button', { name: 'Use default dictionary' }));
+    expect(await screen.findByText('Free Vietnamese Dictionary Project (FVDP)')).not.toBeNull();
+    await act(async () => {
+      pendingLookup.resolve(staleLookupResult);
+      await pendingLookup.promise;
+    });
+
+    expect(screen.queryByText('stale meaning')).toBeNull();
   });
 
   it('renders imported dictionary strings as plain text', async () => {
