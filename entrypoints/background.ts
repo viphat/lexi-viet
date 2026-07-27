@@ -1,7 +1,17 @@
 import { browser } from 'wxt/browser';
 import { readActiveSelection } from '../src/lib/active-selection';
 import { captureEntry } from '../src/lib/capture-service';
-import { listEntries, patchEntry } from '../src/lib/entry-store';
+import { lookupDictionary } from '../src/lib/dictionary';
+import {
+  ensureDefaultDictionary,
+  getActiveDictionary,
+  getDictionaryStatus,
+  importDictionary,
+  listEntries,
+  patchEntry,
+  restoreDefaultDictionary,
+} from '../src/lib/entry-store';
+import { playPronunciation } from '../src/lib/pronunciation';
 import type { LexiVietRequest } from '../src/shared/model';
 
 export async function handleRequest(
@@ -23,6 +33,22 @@ export async function handleRequest(
       return patchEntry(request.input);
     case 'open-dashboard':
       return browser.tabs.create({ url: browser.runtime.getURL('/dashboard.html') });
+    case 'dictionary-status':
+      return getDictionaryStatus();
+    case 'import-dictionary':
+      return importDictionary(request.text);
+    case 'restore-default-dictionary':
+      return restoreDefaultDictionary();
+    case 'lookup-dictionary': {
+      const ensured = await ensureDefaultDictionary();
+      if (!ensured.ok) return ensured;
+
+      const dictionary = await getActiveDictionary();
+      if (!dictionary) return { ok: false, code: 'DEFAULT_UNAVAILABLE' };
+      return lookupDictionary(dictionary, request.text);
+    }
+    case 'play-pronunciation':
+      return playPronunciation(request.text);
   }
 }
 

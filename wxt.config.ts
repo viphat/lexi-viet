@@ -5,7 +5,7 @@ export default defineConfig({
   manifest: {
     name: 'LexiViet',
     description: 'Capture English vocabulary from web reading context.',
-    permissions: ['activeTab', 'contextMenus', 'scripting', 'storage'],
+    permissions: ['activeTab', 'contextMenus', 'scripting', 'storage', 'tts'],
     commands: {
       'capture-word': {
         suggested_key: { default: 'Ctrl+Shift+Y', mac: 'Command+Shift+Y' },

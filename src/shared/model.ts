@@ -1,3 +1,5 @@
+import type { DictionaryRuntimeRequest } from './dictionary';
+
 export type Status = 'inbox' | 'archived';
 
 export type CaptureKind = 'word' | 'sentence';
@@ -64,4 +66,10 @@ export type LexiVietRequest =
   | { type: 'capture-active'; kind: CaptureKind }
   | { type: 'list-entries' }
   | { type: 'patch-entry'; input: PatchEntryInput }
-  | { type: 'open-dashboard' };
+  | { type: 'open-dashboard' }
+  | DictionaryRuntimeRequest
+  | { type: 'play-pronunciation'; text: string };
+
+export type PronunciationResult =
+  | { ok: true }
+  | { ok: false; code: 'TTS_UNAVAILABLE' | 'TTS_FAILED' };

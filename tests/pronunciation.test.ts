@@ -1,0 +1,74 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fakeBrowser } from 'wxt/testing/fake-browser';
+import { playPronunciation } from '../src/lib/pronunciation';
+
+beforeEach(() => {
+  fakeBrowser.reset();
+  chrome.tts = {
+    getVoices: vi.fn(),
+    speak: vi.fn(),
+  } as unknown as typeof chrome.tts;
+});
+
+describe('playPronunciation', () => {
+  it('requests local English speech with the first English voice', async () => {
+    chrome.tts.getVoices = vi.fn().mockResolvedValue([
+      { lang: 'vi-VN', voiceName: 'Vietnamese voice' },
+      { lang: 'en-GB', voiceName: 'First English voice' },
+      { lang: 'en-US', voiceName: 'Second English voice' },
+    ]);
+    chrome.tts.speak = vi.fn().mockResolvedValue(undefined);
+
+    await expect(playPronunciation('take into account')).resolves.toEqual({ ok: true });
+    expect(chrome.tts.speak).toHaveBeenCalledWith('take into account', {
+      lang: 'en-US',
+      voiceName: 'First English voice',
+    });
+  });
+
+  it('uses the browser default voice when no English voice is reported', async () => {
+    chrome.tts.getVoices = vi.fn().mockResolvedValue([
+      { lang: 'vi-VN', voiceName: 'Vietnamese voice' },
+    ]);
+    chrome.tts.speak = vi.fn().mockResolvedValue(undefined);
+
+    await expect(playPronunciation('run')).resolves.toEqual({ ok: true });
+    expect(chrome.tts.speak).toHaveBeenCalledWith('run', {
+      lang: 'en-US',
+      voiceName: undefined,
+    });
+  });
+
+  it('returns unavailable when the browser cannot enumerate voices', async () => {
+    chrome.tts.getVoices = vi.fn().mockRejectedValue(new Error('TTS unavailable'));
+    chrome.tts.speak = vi.fn();
+
+    await expect(playPronunciation('run')).resolves.toEqual({
+      ok: false,
+      code: 'TTS_UNAVAILABLE',
+    });
+    expect(chrome.tts.speak).not.toHaveBeenCalled();
+  });
+
+  it('returns failed when speech playback rejects', async () => {
+    chrome.tts.getVoices = vi.fn().mockResolvedValue([]);
+    chrome.tts.speak = vi.fn().mockRejectedValue(new Error('Playback failed'));
+
+    await expect(playPronunciation('run')).resolves.toEqual({
+      ok: false,
+      code: 'TTS_FAILED',
+    });
+  });
+
+  it('rejects blank speech without calling the browser TTS API', async () => {
+    chrome.tts.getVoices = vi.fn();
+    chrome.tts.speak = vi.fn();
+
+    await expect(playPronunciation(' \n ')).resolves.toEqual({
+      ok: false,
+      code: 'TTS_FAILED',
+    });
+    expect(chrome.tts.getVoices).not.toHaveBeenCalled();
+    expect(chrome.tts.speak).not.toHaveBeenCalled();
+  });
+});
