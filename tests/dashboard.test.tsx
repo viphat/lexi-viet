@@ -223,9 +223,28 @@ describe('DashboardApp', () => {
     await user.click(await screen.findByRole('button', { name: 'Look up dictionary' }));
 
     expect(await screen.findByText('Component base form: running -> run')).not.toBeNull();
-    expect(screen.getByText('Component: account')).not.toBeNull();
+    expect(screen.getByText('Component: account -> account')).not.toBeNull();
     expect(screen.getByText('chạy')).not.toBeNull();
     expect(screen.getByText('tài khoản')).not.toBeNull();
+  });
+
+  it('renders a direct component query and its canonical headword', async () => {
+    installBasicRuntime({
+      status: importedStatus,
+      extra: (request) => request.type === 'lookup-dictionary'
+        ? {
+            kind: 'component', query: 'running Account', matches: [
+              { kind: 'component', query: 'Account', headword: 'account', senses: [{ meanings: ['tài khoản'] }] },
+            ],
+          }
+        : undefined,
+    });
+    const user = userEvent.setup();
+    render(<DashboardApp />);
+
+    await user.click(await screen.findByRole('button', { name: 'Look up dictionary' }));
+
+    expect(await screen.findByText('Component: Account -> account')).not.toBeNull();
   });
 
   it('renders normal no-result feedback', async () => {

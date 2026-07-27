@@ -104,7 +104,7 @@ function DictionaryMatch({
   const heading = {
     exact: `Exact match: ${headword}`,
     'base-form': `Base-form match: ${headword}`,
-    component: `Component: ${query}`,
+    component: `Component: ${query} -> ${headword}`,
     'component-base-form': `Component base form: ${query} -> ${headword}`,
   }[kind];
 
