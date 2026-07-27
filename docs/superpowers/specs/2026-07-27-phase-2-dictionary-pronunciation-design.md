@@ -81,6 +81,11 @@ conforms to this versioned format:
 interface DictionaryDocumentV1 {
   format: 'lexiviet.dictionary';
   version: 1;
+  source: {
+    name: string;
+    attribution: string;
+    license: string;
+  };
   entries: DictionaryEntry[];
 }
 
@@ -94,13 +99,14 @@ interface DictionaryEntry {
 }
 ```
 
-`headword`, every `inflection`, every `meaning`, and an optional
-`partOfSpeech` are non-empty strings after trimming. Every entry contains at
-least one sense and every sense contains at least one valid meaning. The
-document must contain at least one valid entry. Headwords and inflections use
-the Phase 1 English normalization rule (NFKC, curly apostrophe replacement,
-whitespace collapsing, and lowercase comparison) when indexed. The original
-headword, labels, and meanings remain display text.
+`source.name`, `source.attribution`, `source.license`, `headword`, every
+`inflection`, every `meaning`, and an optional `partOfSpeech` are non-empty
+strings after trimming. Every entry contains at least one sense and every sense
+contains at least one valid meaning. The document must contain at least one
+valid entry. Headwords and inflections use the Phase 1 English normalization
+rule (NFKC, curly apostrophe replacement, whitespace collapsing, and lowercase
+comparison) when indexed. The original headword, labels, meanings, and source
+attribution remain display text.
 
 An importer rejects the complete file if JSON parsing fails, `format` or
 `version` is unsupported, a required field has the wrong type, a required
@@ -113,8 +119,9 @@ document unambiguous and prevents input ordering from changing lookup results.
 The persisted dictionary is separate from the `entries` collection and is
 owned by the entry store. It holds a validated index and lightweight status
 metadata: document format/version, source (`fvdp-default` or `imported`),
-source notice, indexed entries, entry count, and activation timestamp. It
-does not duplicate learner entries or mutate their optional future fields.
+source name, attribution, licence, indexed entries, entry count, and activation
+timestamp. It does not duplicate learner entries or mutate their optional
+future fields.
 
 1. On first dictionary status or lookup request, the background asks the entry
    store to activate the packaged FVDP default only when no active dictionary
