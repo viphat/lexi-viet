@@ -10,3 +10,5 @@ Converter date: 2026-07-27
 The archive README applies GNU GPL version 2 to the DictionaryForMIDs Java application. For the dictionary itself, that README directs readers to the info dialog and other readme or licence files. No primary-source notice in the archive establishes redistribution terms for the dictionary data.
 
 FVDP asset not bundled pending data licence clearance
+
+FVDP remains import-only pending data licence clearance.

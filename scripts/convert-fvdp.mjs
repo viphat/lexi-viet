@@ -22,7 +22,7 @@ export function convertFvdpRows(rows) {
     }
 
     const headword = row.slice(0, tabIndex).trim();
-    const meaning = row.slice(tabIndex + 1).trim().replace(/^-\s*/, '');
+    const meaning = row.slice(tabIndex + 1).trimStart().replace(/^-\s+/, '').trim();
     if (!headword || !meaning) {
       continue;
     }
@@ -64,6 +64,9 @@ export async function main(args = process.argv.slice(2)) {
   const filenames = (await readdir(dictionaryDirectory))
     .filter((filename) => /^directoryEng.*\.csv$/.test(filename))
     .sort();
+  if (filenames.length === 0) {
+    throw new Error('No FVDP directory files found.');
+  }
 
   const rows = [];
   for (const filename of filenames) {
@@ -71,6 +74,10 @@ export async function main(args = process.argv.slice(2)) {
   }
 
   const document = convertFvdpRows(rows);
+  if (document.entries.length === 0) {
+    throw new Error('No valid FVDP dictionary entries found.');
+  }
+
   await mkdir(dirname(output), { recursive: true });
   await writeFile(output, `${JSON.stringify(document, null, 2)}\n`, 'utf8');
 }
