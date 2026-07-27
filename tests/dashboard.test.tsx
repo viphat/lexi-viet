@@ -1,23 +1,330 @@
-import { render, screen } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DashboardApp } from '../entrypoints/dashboard/App';
+
+const wordEntry = {
+  id: 'w1', kind: 'word' as const, text: 'running account',
+  normalized: 'running account', note: '', tags: ['work'],
+  occurrences: [], status: 'inbox' as const, createdAt: 1, updatedAt: 1,
+};
+
+const sentenceEntry = {
+  id: 's1', kind: 'sentence' as const, text: 'Sentence text for later.',
+  note: '', tags: [], status: 'inbox' as const, createdAt: 1, updatedAt: 1,
+  source: {
+    sourceTitle: '', sourceUrl: '', sourceDomain: '', surrounding: '', capturedAt: 1,
+  },
+};
+
+const importedStatus = {
+  available: true as const,
+  source: 'imported' as const,
+  attribution: {
+    name: 'Kaikki',
+    attribution: 'Wiktionary contributors',
+    license: 'CC BY-SA 4.0',
+  },
+  activatedAt: 1,
+  entryCount: 2,
+};
+
+const defaultStatus = {
+  available: true as const,
+  source: 'fvdp-default' as const,
+  attribution: {
+    name: 'Free Vietnamese Dictionary Project (FVDP)',
+    attribution: 'FVDP contributors',
+    license: 'GPL-2.0-or-later',
+  },
+  activatedAt: 2,
+  entryCount: 42,
+};
+
+function installRuntime(
+  handler: (request: { type: string; [key: string]: unknown }) => unknown,
+) {
+  const sendMessage = vi.fn((request: { type: string; [key: string]: unknown }) =>
+    Promise.resolve(handler(request)));
+  chrome.runtime.sendMessage = sendMessage as typeof chrome.runtime.sendMessage;
+  return sendMessage;
+}
+
+function installBasicRuntime(options?: {
+  entries?: Array<typeof wordEntry | typeof sentenceEntry>;
+  status?: typeof importedStatus | typeof defaultStatus | { available: false };
+  extra?: (request: { type: string; [key: string]: unknown }) => unknown;
+}) {
+  return installRuntime((request) => {
+    if (request.type === 'list-entries') return options?.entries ?? [wordEntry];
+    if (request.type === 'dictionary-status') return options?.status ?? { available: false };
+    return options?.extra?.(request);
+  });
+}
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 describe('DashboardApp', () => {
   it('lists entries and sends a focused archive patch', async () => {
-    chrome.runtime.sendMessage = vi.fn().mockResolvedValue([
-      {
-        id: 'w1', kind: 'word', text: 'take into account',
-        normalized: 'take into account', note: '', tags: ['work'],
-        occurrences: [], status: 'inbox', createdAt: 1, updatedAt: 1,
-      },
-    ]);
+    const sendMessage = installBasicRuntime({
+      extra: (request) => request.type === 'patch-entry'
+        ? { ...wordEntry, status: 'archived' }
+        : undefined,
+    });
     const user = userEvent.setup();
     render(<DashboardApp />);
-    expect(await screen.findByText('take into account')).not.toBeNull();
+
+    expect(await screen.findByText('running account')).not.toBeNull();
     await user.click(screen.getByRole('button', { name: /archive/i }));
-    expect(chrome.runtime.sendMessage).toHaveBeenCalledWith({
+
+    expect(sendMessage).toHaveBeenCalledWith({
       type: 'patch-entry', input: { id: 'w1', status: 'archived' },
     });
+  });
+
+  it('sends selected JSON text to the background and displays imported attribution', async () => {
+    const sendMessage = installBasicRuntime({
+      extra: (request) => request.type === 'import-dictionary'
+        ? { ok: true, status: importedStatus }
+        : undefined,
+    });
+    const user = userEvent.setup();
+    render(<DashboardApp />);
+
+    await user.upload(
+      await screen.findByLabelText('Import dictionary'),
+      new File(['{}'], 'dictionary.json', { type: 'application/json' }),
+    );
+
+    expect(sendMessage).toHaveBeenCalledWith({ type: 'import-dictionary', text: '{}' });
+    expect(await screen.findByText('Kaikki')).not.toBeNull();
+    expect(screen.getByText('Wiktionary contributors')).not.toBeNull();
+    expect(screen.getByText('CC BY-SA 4.0')).not.toBeNull();
+  });
+
+  it('does not show dictionary actions for a sentence', async () => {
+    installBasicRuntime({ entries: [sentenceEntry] });
+    const user = userEvent.setup();
+    render(<DashboardApp />);
+
+    await user.click(await screen.findByRole('button', { name: /sentence text/i }));
+
+    expect(screen.queryByRole('button', { name: 'Look up dictionary' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Play pronunciation' })).toBeNull();
+  });
+
+  it('displays FVDP source attribution and licence from dictionary status', async () => {
+    installBasicRuntime({ status: defaultStatus });
+    render(<DashboardApp />);
+
+    expect(await screen.findByText('Free Vietnamese Dictionary Project (FVDP)')).not.toBeNull();
+    expect(screen.getByText('FVDP contributors')).not.toBeNull();
+    expect(screen.getByText('GPL-2.0-or-later')).not.toBeNull();
+    expect(screen.queryByRole('button', { name: 'Use default dictionary' })).toBeNull();
+  });
+
+  it('shows invalid-import feedback without replacing the current dictionary status', async () => {
+    installBasicRuntime({
+      status: importedStatus,
+      extra: (request) => request.type === 'import-dictionary'
+        ? { ok: false, code: 'INVALID_JSON' }
+        : undefined,
+    });
+    const user = userEvent.setup();
+    render(<DashboardApp />);
+
+    await user.upload(
+      await screen.findByLabelText('Import dictionary'),
+      new File(['{'], 'broken.json', { type: 'application/json' }),
+    );
+
+    expect((await screen.findByRole('alert')).textContent)
+      .toContain('The selected file is not valid dictionary JSON.');
+    expect(screen.getByText('Kaikki')).not.toBeNull();
+  });
+
+  it('renders an exact dictionary match with its part of speech and meanings', async () => {
+    installBasicRuntime({
+      status: importedStatus,
+      extra: (request) => request.type === 'lookup-dictionary'
+        ? {
+            kind: 'exact', query: 'run', headword: 'run',
+            senses: [{ partOfSpeech: 'verb', meanings: ['to move quickly', 'to operate'] }],
+          }
+        : undefined,
+    });
+    const user = userEvent.setup();
+    render(<DashboardApp />);
+
+    await user.click(await screen.findByRole('button', { name: 'Look up dictionary' }));
+
+    expect(await screen.findByText('Exact match: run')).not.toBeNull();
+    expect(screen.getByText('verb')).not.toBeNull();
+    expect(screen.getByText('to move quickly')).not.toBeNull();
+    expect(screen.getByText('to operate')).not.toBeNull();
+  });
+
+  it('renders a base-form dictionary match', async () => {
+    installBasicRuntime({
+      status: importedStatus,
+      extra: (request) => request.type === 'lookup-dictionary'
+        ? { kind: 'base-form', query: 'running', headword: 'run', senses: [{ meanings: ['chạy'] }] }
+        : undefined,
+    });
+    const user = userEvent.setup();
+    render(<DashboardApp />);
+
+    await user.click(await screen.findByRole('button', { name: 'Look up dictionary' }));
+
+    expect(await screen.findByText('Base-form match: run')).not.toBeNull();
+    expect(screen.getByText('chạy')).not.toBeNull();
+  });
+
+  it('renders component and component-base-form dictionary matches', async () => {
+    installBasicRuntime({
+      status: importedStatus,
+      extra: (request) => request.type === 'lookup-dictionary'
+        ? {
+            kind: 'component', query: 'running account', matches: [
+              { kind: 'component-base-form', query: 'running', headword: 'run', senses: [{ meanings: ['chạy'] }] },
+              { kind: 'component', query: 'account', headword: 'account', senses: [{ partOfSpeech: 'noun', meanings: ['tài khoản'] }] },
+            ],
+          }
+        : undefined,
+    });
+    const user = userEvent.setup();
+    render(<DashboardApp />);
+
+    await user.click(await screen.findByRole('button', { name: 'Look up dictionary' }));
+
+    expect(await screen.findByText('Component base-form match: run')).not.toBeNull();
+    expect(screen.getByText('Component match: account')).not.toBeNull();
+    expect(screen.getByText('chạy')).not.toBeNull();
+    expect(screen.getByText('tài khoản')).not.toBeNull();
+  });
+
+  it('renders normal no-result feedback', async () => {
+    installBasicRuntime({
+      status: importedStatus,
+      extra: (request) => request.type === 'lookup-dictionary'
+        ? { kind: 'none', query: 'running account' }
+        : undefined,
+    });
+    const user = userEvent.setup();
+    render(<DashboardApp />);
+
+    await user.click(await screen.findByRole('button', { name: 'Look up dictionary' }));
+
+    expect(await screen.findByText('No dictionary entry found.')).not.toBeNull();
+  });
+
+  it('shows recoverable feedback when lookup cannot load the unavailable default dictionary', async () => {
+    installBasicRuntime({
+      extra: (request) => request.type === 'lookup-dictionary'
+        ? { ok: false, code: 'DEFAULT_UNAVAILABLE' }
+        : undefined,
+    });
+    const user = userEvent.setup();
+    render(<DashboardApp />);
+
+    await user.click(await screen.findByRole('button', { name: 'Look up dictionary' }));
+
+    expect((await screen.findByRole('alert')).textContent)
+      .toContain('The default dictionary is unavailable. Import a dictionary to look up entries.');
+  });
+
+  it('renders imported dictionary strings as plain text', async () => {
+    const unsafeText = '<img src=x onerror=alert(1)>';
+    installBasicRuntime({
+      status: importedStatus,
+      extra: (request) => request.type === 'lookup-dictionary'
+        ? { kind: 'exact', query: 'run', headword: 'run', senses: [{ meanings: [unsafeText] }] }
+        : undefined,
+    });
+    const user = userEvent.setup();
+    const { container } = render(<DashboardApp />);
+
+    await user.click(await screen.findByRole('button', { name: 'Look up dictionary' }));
+
+    expect(await screen.findByText(unsafeText)).not.toBeNull();
+    expect(container.querySelector('img')).toBeNull();
+  });
+
+  it('cancels default restore when confirmation is declined', async () => {
+    const sendMessage = installBasicRuntime({ status: importedStatus });
+    vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const user = userEvent.setup();
+    render(<DashboardApp />);
+
+    await user.click(await screen.findByRole('button', { name: 'Use default dictionary' }));
+
+    expect(window.confirm).toHaveBeenCalledWith('Replace the imported dictionary with the default dictionary?');
+    expect(sendMessage).not.toHaveBeenCalledWith({ type: 'restore-default-dictionary' });
+  });
+
+  it('requests confirmed restore, refreshes status, and clears stale lookup output', async () => {
+    let status = importedStatus as typeof importedStatus | typeof defaultStatus;
+    const sendMessage = installRuntime((request) => {
+      if (request.type === 'list-entries') return [wordEntry];
+      if (request.type === 'dictionary-status') return status;
+      if (request.type === 'lookup-dictionary') {
+        return { kind: 'exact', query: 'run', headword: 'run', senses: [{ meanings: ['stale meaning'] }] };
+      }
+      if (request.type === 'restore-default-dictionary') {
+        status = defaultStatus;
+        return { ok: true, status: defaultStatus };
+      }
+      return undefined;
+    });
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const user = userEvent.setup();
+    render(<DashboardApp />);
+
+    await user.click(await screen.findByRole('button', { name: 'Look up dictionary' }));
+    expect(await screen.findByText('stale meaning')).not.toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Use default dictionary' }));
+
+    expect(sendMessage).toHaveBeenCalledWith({ type: 'restore-default-dictionary' });
+    expect(await screen.findByText('Free Vietnamese Dictionary Project (FVDP)')).not.toBeNull();
+    await waitFor(() => expect(screen.queryByText('stale meaning')).toBeNull());
+    expect(sendMessage.mock.calls.filter(([request]) => request.type === 'dictionary-status')).toHaveLength(2);
+  });
+
+  it('shows recoverable feedback when the default dictionary is unavailable', async () => {
+    installBasicRuntime({
+      status: importedStatus,
+      extra: (request) => {
+        if (request.type === 'restore-default-dictionary') return { ok: false, code: 'DEFAULT_UNAVAILABLE' };
+        return undefined;
+      },
+    });
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const user = userEvent.setup();
+    render(<DashboardApp />);
+
+    await user.click(await screen.findByRole('button', { name: 'Use default dictionary' }));
+
+    expect((await screen.findByRole('alert')).textContent)
+      .toContain('The default dictionary is not available yet.');
+    expect(screen.getByText('Kaikki')).not.toBeNull();
+  });
+
+  it('requests pronunciation for the selected word and reports local TTS failure', async () => {
+    const sendMessage = installBasicRuntime({
+      extra: (request) => request.type === 'play-pronunciation'
+        ? { ok: false, code: 'TTS_UNAVAILABLE' }
+        : undefined,
+    });
+    const user = userEvent.setup();
+    render(<DashboardApp />);
+
+    await user.click(await screen.findByRole('button', { name: 'Play pronunciation' }));
+
+    expect(sendMessage).toHaveBeenCalledWith({ type: 'play-pronunciation', text: 'running account' });
+    expect((await screen.findByRole('alert')).textContent)
+      .toContain('Pronunciation is not available on this device.');
   });
 });

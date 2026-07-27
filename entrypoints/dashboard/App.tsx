@@ -1,6 +1,15 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ChangeEvent } from 'react';
 import { browser } from 'wxt/browser';
-import type { Entry, PatchEntryInput } from '../../src/shared/model';
+import type {
+  DictionaryDefaultRuntimeResult,
+  DictionaryImportErrorCode,
+  DictionaryImportRuntimeResult,
+  DictionaryLookupResult,
+  DictionaryLookupRuntimeResult,
+  DictionarySense,
+  DictionaryStatus,
+} from '../../src/shared/dictionary';
+import type { Entry, PatchEntryInput, PronunciationResult } from '../../src/shared/model';
 
 type KindFilter = 'all' | Entry['kind'];
 type StatusFilter = 'all' | Entry['status'];
@@ -51,6 +60,93 @@ function SourceList({ entry }: { entry: Entry }) {
   );
 }
 
+function importErrorMessage(code: DictionaryImportErrorCode): string {
+  switch (code) {
+    case 'INVALID_JSON':
+      return 'The selected file is not valid dictionary JSON.';
+    case 'UNSUPPORTED_DOCUMENT':
+      return 'The selected file uses an unsupported dictionary format.';
+    case 'INVALID_ENTRY':
+      return 'The selected file contains an invalid dictionary entry.';
+    case 'DUPLICATE_KEY':
+      return 'The selected file contains a duplicate dictionary key.';
+  }
+}
+
+function SenseList({ senses }: { senses: DictionarySense[] }) {
+  return (
+    <ol className="sense-list">
+      {senses.map((sense, senseIndex) => (
+        <li key={senseIndex}>
+          {sense.partOfSpeech && <p className="part-of-speech">{sense.partOfSpeech}</p>}
+          <ul>
+            {sense.meanings.map((meaning, meaningIndex) => (
+              <li key={meaningIndex}>{meaning}</li>
+            ))}
+          </ul>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function DictionaryMatch({
+  kind,
+  headword,
+  senses,
+}: {
+  kind: 'exact' | 'base-form' | 'component' | 'component-base-form';
+  headword: string;
+  senses: DictionarySense[];
+}) {
+  const label = {
+    exact: 'Exact match',
+    'base-form': 'Base-form match',
+    component: 'Component match',
+    'component-base-form': 'Component base-form match',
+  }[kind];
+
+  return (
+    <article className="dictionary-match">
+      <h4>{label}: {headword}</h4>
+      <SenseList senses={senses} />
+    </article>
+  );
+}
+
+function LookupDetail({ result }: { result: DictionaryLookupResult }) {
+  if (result.kind === 'none') {
+    return <p>No dictionary entry found.</p>;
+  }
+
+  if (result.kind === 'component') {
+    return (
+      <div className="lookup-result">
+        <h4>Component matches</h4>
+        {result.matches.map((match, index) => (
+          <DictionaryMatch
+            key={`${match.query}-${match.headword}-${index}`}
+            kind={match.kind}
+            headword={match.headword}
+            senses={match.senses}
+          />
+        ))}
+      </div>
+    );
+  }
+
+  return (
+    <div className="lookup-result">
+      <DictionaryMatch kind={result.kind} headword={result.headword} senses={result.senses} />
+    </div>
+  );
+}
+
+type DictionaryFeedback = {
+  kind: 'error' | 'success';
+  message: string;
+};
+
 export function DashboardApp() {
   const [entries, setEntries] = useState<Entry[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -61,6 +157,18 @@ export function DashboardApp() {
   const [note, setNote] = useState('');
   const [tags, setTags] = useState('');
   const [error, setError] = useState('');
+  const [dictionaryStatus, setDictionaryStatus] = useState<DictionaryStatus | null>(null);
+  const [lookupResult, setLookupResult] = useState<DictionaryLookupResult | null>(null);
+  const [dictionaryFeedback, setDictionaryFeedback] = useState<DictionaryFeedback | null>(null);
+
+  const refreshDictionaryStatus = async () => {
+    try {
+      const result = await browser.runtime.sendMessage({ type: 'dictionary-status' }) as DictionaryStatus;
+      setDictionaryStatus(result);
+    } catch {
+      setDictionaryFeedback({ kind: 'error', message: 'Could not load dictionary status.' });
+    }
+  };
 
   useEffect(() => {
     void browser.runtime.sendMessage({ type: 'list-entries' })
@@ -69,6 +177,7 @@ export function DashboardApp() {
         setSelectedId(result[0]?.id ?? null);
       })
       .catch(() => setError('Could not load entries.'));
+    void refreshDictionaryStatus();
   }, []);
 
   const availableTags = useMemo(
@@ -93,6 +202,11 @@ export function DashboardApp() {
     }
   }, [selected]);
 
+  useEffect(() => {
+    setLookupResult(null);
+    setDictionaryFeedback(null);
+  }, [selectedId]);
+
   const patch = async (input: PatchEntryInput) => {
     setError('');
     try {
@@ -104,6 +218,95 @@ export function DashboardApp() {
       }
     } catch {
       setError('Could not save this entry.');
+    }
+  };
+
+  const importDictionaryFile = async (event: ChangeEvent<HTMLInputElement>) => {
+    const input = event.currentTarget;
+    const file = input.files?.[0];
+    if (!file) return;
+
+    setDictionaryFeedback(null);
+    try {
+      const text = await file.text();
+      const result = await browser.runtime.sendMessage({
+        type: 'import-dictionary', text,
+      }) as DictionaryImportRuntimeResult;
+      if (!result.ok) {
+        setDictionaryFeedback({ kind: 'error', message: importErrorMessage(result.code) });
+        return;
+      }
+
+      setDictionaryStatus(result.status);
+      setLookupResult(null);
+      setDictionaryFeedback({ kind: 'success', message: 'Dictionary imported.' });
+    } catch {
+      setDictionaryFeedback({ kind: 'error', message: 'Could not import the selected dictionary.' });
+    } finally {
+      input.value = '';
+    }
+  };
+
+  const restoreDefaultDictionary = async () => {
+    if (!window.confirm('Replace the imported dictionary with the default dictionary?')) return;
+
+    setDictionaryFeedback(null);
+    setLookupResult(null);
+    try {
+      const result = await browser.runtime.sendMessage({
+        type: 'restore-default-dictionary',
+      }) as DictionaryDefaultRuntimeResult;
+      if (result.ok) {
+        setDictionaryStatus(result.status);
+        setDictionaryFeedback({ kind: 'success', message: 'Default dictionary restored.' });
+      } else {
+        setDictionaryFeedback({ kind: 'error', message: 'The default dictionary is not available yet.' });
+      }
+      await refreshDictionaryStatus();
+    } catch {
+      setDictionaryFeedback({ kind: 'error', message: 'Could not restore the default dictionary.' });
+    }
+  };
+
+  const lookupDictionary = async () => {
+    if (!selected || selected.kind !== 'word') return;
+
+    setDictionaryFeedback(null);
+    setLookupResult(null);
+    try {
+      const result = await browser.runtime.sendMessage({
+        type: 'lookup-dictionary', text: selected.text,
+      }) as DictionaryLookupRuntimeResult;
+      if ('ok' in result) {
+        setDictionaryFeedback({
+          kind: 'error',
+          message: 'The default dictionary is unavailable. Import a dictionary to look up entries.',
+        });
+        return;
+      }
+      setLookupResult(result);
+    } catch {
+      setDictionaryFeedback({ kind: 'error', message: 'Could not look up this entry.' });
+    }
+  };
+
+  const playSelectedPronunciation = async () => {
+    if (!selected || selected.kind !== 'word') return;
+
+    setDictionaryFeedback(null);
+    try {
+      const result = await browser.runtime.sendMessage({
+        type: 'play-pronunciation', text: selected.text,
+      }) as PronunciationResult;
+      if (result.ok) {
+        setDictionaryFeedback({ kind: 'success', message: 'Pronunciation started.' });
+      } else if (result.code === 'TTS_UNAVAILABLE') {
+        setDictionaryFeedback({ kind: 'error', message: 'Pronunciation is not available on this device.' });
+      } else {
+        setDictionaryFeedback({ kind: 'error', message: 'Could not play pronunciation.' });
+      }
+    } catch {
+      setDictionaryFeedback({ kind: 'error', message: 'Could not play pronunciation.' });
     }
   };
 
@@ -142,6 +345,43 @@ export function DashboardApp() {
           </select>
         </label>
       </section>
+      <section className="dictionary-manager" aria-labelledby="dictionary-heading">
+        <div>
+          <h2 id="dictionary-heading">Dictionary</h2>
+          {dictionaryStatus?.available ? (
+            <dl className="dictionary-status">
+              <div><dt>Source</dt><dd>{dictionaryStatus.attribution.name}</dd></div>
+              <div><dt>Attribution</dt><dd>{dictionaryStatus.attribution.attribution}</dd></div>
+              <div><dt>Licence</dt><dd>{dictionaryStatus.attribution.license}</dd></div>
+            </dl>
+          ) : (
+            <p>The default dictionary is currently unavailable. Import a compatible local JSON dictionary to enable lookup.</p>
+          )}
+        </div>
+        <div className="dictionary-management-actions">
+          <label>
+            Import dictionary
+            <input
+              type="file"
+              accept="application/json,.json"
+              onChange={(event) => void importDictionaryFile(event)}
+            />
+          </label>
+          {dictionaryStatus?.available && dictionaryStatus.source === 'imported' && (
+            <button type="button" onClick={() => void restoreDefaultDictionary()}>
+              Use default dictionary
+            </button>
+          )}
+        </div>
+      </section>
+      {dictionaryFeedback && (
+        <p
+          className={dictionaryFeedback.kind === 'error' ? 'error' : 'success'}
+          role={dictionaryFeedback.kind === 'error' ? 'alert' : 'status'}
+        >
+          {dictionaryFeedback.message}
+        </p>
+      )}
       {error && <p className="error" role="alert">{error}</p>}
       <div className="dashboard-content">
         <section className="entry-list" aria-label="Entries">
@@ -179,6 +419,16 @@ export function DashboardApp() {
               </div>
               <h3>Source</h3>
               <SourceList entry={selected} />
+              {selected.kind === 'word' && (
+                <section className="dictionary-lookup" aria-labelledby="lookup-heading">
+                  <h3 id="lookup-heading">Dictionary details</h3>
+                  <div className="dictionary-actions">
+                    <button type="button" onClick={() => void lookupDictionary()}>Look up dictionary</button>
+                    <button type="button" onClick={() => void playSelectedPronunciation()}>Play pronunciation</button>
+                  </div>
+                  {lookupResult && <LookupDetail result={lookupResult} />}
+                </section>
+              )}
               <label>
                 Note
                 <textarea value={note} onChange={(event) => setNote(event.target.value)} />
