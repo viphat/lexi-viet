@@ -14,4 +14,13 @@ describe('WXT configuration', () => {
       'capture-sentence': expect.any(Object),
     });
   });
+
+  it('introduces no new permission for review', () => {
+    expect(config.manifest?.permissions).toEqual([
+      'activeTab', 'contextMenus', 'scripting', 'storage', 'tts',
+    ]);
+    expect(config.manifest?.permissions).not.toContain('alarms');
+    expect(config.manifest?.permissions).not.toContain('notifications');
+    expect((config.manifest as Record<string, unknown>)?.host_permissions).toBeUndefined();
+  });
 });

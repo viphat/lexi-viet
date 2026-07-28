@@ -3,16 +3,23 @@ import { readActiveSelection } from '../src/lib/active-selection';
 import { captureEntry } from '../src/lib/capture-service';
 import { lookupDictionary } from '../src/lib/dictionary';
 import {
+  addCloze,
   ensureDefaultDictionary,
   getEntry,
   getActiveDictionary,
   getDictionaryStatus,
+  getReviewSettings,
+  gradeEntryCard,
   importDictionary,
   listEntries,
+  listReviewLog,
   patchEntry,
+  removeCloze,
   restoreDefaultDictionary,
+  saveReviewSettings,
 } from '../src/lib/entry-store';
 import { playPronunciation } from '../src/lib/pronunciation';
+import { buildReviewQueue, deriveStatistics } from '../src/lib/review-queue';
 import type { LexiVietRequest } from '../src/shared/model';
 
 async function getWordEntry(entryId: string) {
@@ -63,6 +70,29 @@ export async function handleRequest(
       if (!entryResult.ok) return entryResult;
       return playPronunciation(entryResult.entry.text);
     }
+    case 'list-review-queue':
+      return buildReviewQueue({
+        entries: await listEntries(),
+        log: await listReviewLog(),
+        settings: await getReviewSettings(),
+        now: Date.now(),
+      });
+    case 'grade-card':
+      return gradeEntryCard(request.entryId, request.clozeId, request.grade);
+    case 'create-cloze':
+      return addCloze(request.entryId, request.tokenStart, request.tokenEnd);
+    case 'delete-cloze':
+      return removeCloze(request.entryId, request.clozeId);
+    case 'review-stats':
+      return deriveStatistics({
+        entries: await listEntries(),
+        log: await listReviewLog(),
+        now: Date.now(),
+      });
+    case 'review-settings':
+      return getReviewSettings();
+    case 'update-review-settings':
+      return saveReviewSettings(request.dailyNewLimit);
   }
 }
 
