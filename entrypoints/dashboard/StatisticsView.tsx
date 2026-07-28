@@ -25,8 +25,18 @@ function Metric({ label, children }: { label: string; children: React.ReactNode 
 }
 
 function isReviewStatistics(value: unknown): value is ReviewStatistics {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-    && Array.isArray((value as ReviewStatistics).forecast);
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const candidate = value as ReviewStatistics;
+  const numericKeys: Array<keyof ReviewStatistics> = [
+    'dueNow', 'reviewsInWindow', 'streakDays', 'retainedReviews',
+  ];
+  return Array.isArray(candidate.forecast)
+    && Array.isArray(candidate.reviewsPerDay)
+    && typeof candidate.words === 'object' && candidate.words !== null
+    && typeof candidate.clozes === 'object' && candidate.clozes !== null
+    && numericKeys.every((key) => typeof candidate[key] === 'number')
+    && typeof candidate.trimmed === 'boolean'
+    && (candidate.passRate === null || typeof candidate.passRate === 'number');
 }
 
 function StateCounts({ title, counts }: { title: string; counts: CardStateCounts }) {
@@ -52,6 +62,7 @@ export function StatisticsView() {
     void browser.runtime.sendMessage({ type: 'review-stats' })
       .then((result: unknown) => {
         if (isReviewStatistics(result)) setStats(result);
+        else setError('Could not load study statistics.');
       })
       .catch(() => setError('Could not load study statistics.'));
     void browser.runtime.sendMessage({ type: 'review-settings' })
@@ -62,6 +73,10 @@ export function StatisticsView() {
   const saveLimit = async () => {
     setError('');
     setNotice('');
+    if (limit.trim() === '') {
+      setError('Enter a whole number between 0 and 500.');
+      return;
+    }
     try {
       const result = await browser.runtime.sendMessage({
         type: 'update-review-settings', dailyNewLimit: Number(limit),

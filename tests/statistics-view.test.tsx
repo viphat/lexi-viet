@@ -96,4 +96,43 @@ describe('StatisticsView', () => {
     expect((await screen.findByRole('alert')).textContent)
       .toContain('Enter a whole number between 0 and 500.');
   });
+
+  it('reports malformed statistics instead of crashing when review-stats resolves to an array', async () => {
+    chrome.runtime.sendMessage = vi.fn()
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce({ dailyNewLimit: 20 });
+    render(<StatisticsView />);
+
+    expect((await screen.findByRole('alert')).textContent)
+      .toContain('Could not load study statistics.');
+  });
+
+  it('reports malformed statistics instead of crashing when review-stats resolves to a partial object', async () => {
+    chrome.runtime.sendMessage = vi.fn()
+      .mockResolvedValueOnce({ forecast: [] })
+      .mockResolvedValueOnce({ dailyNewLimit: 20 });
+    render(<StatisticsView />);
+
+    expect((await screen.findByRole('alert')).textContent)
+      .toContain('Could not load study statistics.');
+  });
+
+  it('rejects a blank daily new limit without sending an update', async () => {
+    chrome.runtime.sendMessage = vi.fn()
+      .mockResolvedValueOnce(stats())
+      .mockResolvedValueOnce({ dailyNewLimit: 20 });
+    const user = userEvent.setup();
+    render(<StatisticsView />);
+
+    const input = await screen.findByLabelText('Daily new-card limit');
+    await user.clear(input);
+    await user.click(screen.getByRole('button', { name: 'Save limit' }));
+
+    expect((await screen.findByRole('alert')).textContent)
+      .toContain('Enter a whole number between 0 and 500.');
+    expect(
+      (chrome.runtime.sendMessage as ReturnType<typeof vi.fn>).mock.calls
+        .some(([message]) => (message as { type: string }).type === 'update-review-settings'),
+    ).toBe(false);
+  });
 });
