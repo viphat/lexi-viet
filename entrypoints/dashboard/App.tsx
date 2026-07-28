@@ -36,9 +36,28 @@ export function DashboardApp() {
           </button>
         ))}
       </div>
-      <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`}>
-        {tab === 'collection' && <CollectionView />}
+      <div
+        role="tabpanel"
+        id="panel-collection"
+        aria-labelledby="tab-collection"
+        hidden={tab !== 'collection'}
+      >
+        <CollectionView />
+      </div>
+      <div
+        role="tabpanel"
+        id="panel-review"
+        aria-labelledby="tab-review"
+        hidden={tab !== 'review'}
+      >
         {tab === 'review' && <ReviewView />}
+      </div>
+      <div
+        role="tabpanel"
+        id="panel-statistics"
+        aria-labelledby="tab-statistics"
+        hidden={tab !== 'statistics'}
+      >
         {tab === 'statistics' && <StatisticsView />}
       </div>
     </main>

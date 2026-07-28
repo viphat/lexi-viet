@@ -474,4 +474,19 @@ describe('DashboardApp', () => {
     await user.click(screen.getByRole('tab', { name: 'Statistics' }));
     expect(screen.getByRole('tab', { name: 'Statistics', selected: true })).toBeTruthy();
   });
+
+  it('keeps Collection state when switching tabs and returning', async () => {
+    chrome.runtime.sendMessage = vi.fn().mockResolvedValue([]);
+    const user = userEvent.setup();
+    render(<DashboardApp />);
+
+    const search = await screen.findByLabelText('Search');
+    await user.type(search, 'account');
+    expect((search as HTMLInputElement).value).toBe('account');
+
+    await user.click(screen.getByRole('tab', { name: 'Statistics' }));
+    await user.click(screen.getByRole('tab', { name: 'Collection' }));
+
+    expect((screen.getByLabelText('Search') as HTMLInputElement).value).toBe('account');
+  });
 });
