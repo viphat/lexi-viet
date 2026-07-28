@@ -6,11 +6,30 @@ import type {
   DictionaryStatus,
 } from '../shared/dictionary';
 import type { Entry, PatchEntryInput } from '../shared/model';
+import {
+  defaultReviewSettings,
+  maxDailyNewLimit,
+  minDailyNewLimit,
+  reviewLogLimit,
+  type Cloze,
+  type ClozeMutationResult,
+  type GradeCardResult,
+  type ReviewGrade,
+  type ReviewLogRecord,
+  type ReviewSettings,
+  type ReviewSettingsResult,
+  type CardState,
+  type ReviewCard,
+} from '../shared/review';
+import { buildCloze, validateClozeRange } from './cloze';
+import { ensureReviewCard, gradeCard } from './srs';
 import { loadDefaultDictionary } from './default-dictionary';
 import { buildDictionaryIndex, parseDictionaryDocument } from './dictionary';
 
 const entriesKey = 'entries';
 const activeDictionaryKey = 'activeDictionary';
+const reviewLogKey = 'reviewLog';
+const reviewSettingsKey = 'reviewSettings';
 let tail: Promise<unknown> = Promise.resolve();
 
 function enqueue<T>(operation: () => Promise<T>): Promise<T> {
@@ -34,6 +53,17 @@ export function mutateEntries<T>(
     const entries = await listEntries();
     const result = await mutator(entries);
     await browser.storage.local.set({ [entriesKey]: entries });
+    return result;
+  });
+}
+
+function mutateEntriesConditionally<T>(
+  mutator: (entries: Entry[]) => { commit: boolean; result: T },
+): Promise<T> {
+  return enqueue(async () => {
+    const entries = await listEntries();
+    const { commit, result } = mutator(entries);
+    if (commit) await browser.storage.local.set({ [entriesKey]: entries });
     return result;
   });
 }
@@ -103,5 +133,128 @@ export function restoreDefaultDictionary(): Promise<DictionaryDefaultRuntimeResu
     const activeDictionary = loaded.dictionary;
     await browser.storage.local.set({ activeDictionary });
     return { ok: true, status: dictionaryStatus(activeDictionary) };
+  });
+}
+
+export async function listReviewLog(): Promise<ReviewLogRecord[]> {
+  const stored = (await browser.storage.local.get(reviewLogKey))[reviewLogKey];
+  return Array.isArray(stored) ? stored as ReviewLogRecord[] : [];
+}
+
+function isValidLimit(value: unknown): value is number {
+  return Number.isInteger(value)
+    && (value as number) >= minDailyNewLimit
+    && (value as number) <= maxDailyNewLimit;
+}
+
+export async function getReviewSettings(): Promise<ReviewSettings> {
+  const stored = (await browser.storage.local.get(reviewSettingsKey))[reviewSettingsKey] as
+    | Partial<ReviewSettings>
+    | undefined;
+  const limit = stored?.dailyNewLimit;
+  return isValidLimit(limit) ? { dailyNewLimit: limit } : defaultReviewSettings;
+}
+
+export function saveReviewSettings(dailyNewLimit: number): Promise<ReviewSettingsResult> {
+  if (!isValidLimit(dailyNewLimit)) {
+    return Promise.resolve({ ok: false, code: 'INVALID_SETTING' });
+  }
+
+  return enqueue(async () => {
+    const settings: ReviewSettings = { dailyNewLimit };
+    await browser.storage.local.set({ [reviewSettingsKey]: settings });
+    return { ok: true, settings };
+  });
+}
+
+export function addCloze(
+  entryId: string,
+  tokenStart: number,
+  tokenEnd: number,
+): Promise<ClozeMutationResult> {
+  return mutateEntriesConditionally<ClozeMutationResult>((entries) => {
+    const entry = entries.find(({ id }) => id === entryId);
+    if (!entry) return { commit: false, result: { ok: false, code: 'ENTRY_NOT_FOUND' } };
+    if (entry.kind !== 'sentence') {
+      return { commit: false, result: { ok: false, code: 'ENTRY_NOT_SENTENCE' } };
+    }
+
+    const validation = validateClozeRange(entry, tokenStart, tokenEnd);
+    if (!validation.ok) return { commit: false, result: validation };
+
+    const clozes: Cloze[] = [
+      ...(entry.clozes ?? []),
+      buildCloze(tokenStart, tokenEnd, Date.now()),
+    ];
+    entry.clozes = clozes;
+    return { commit: true, result: { ok: true, clozes } };
+  });
+}
+
+export function removeCloze(entryId: string, clozeId: string): Promise<ClozeMutationResult> {
+  return mutateEntriesConditionally<ClozeMutationResult>((entries) => {
+    const entry = entries.find(({ id }) => id === entryId);
+    if (!entry) return { commit: false, result: { ok: false, code: 'ENTRY_NOT_FOUND' } };
+    if (entry.kind !== 'sentence') {
+      return { commit: false, result: { ok: false, code: 'ENTRY_NOT_SENTENCE' } };
+    }
+
+    const clozes = (entry.clozes ?? []).filter((cloze) => cloze.id !== clozeId);
+    if (clozes.length === (entry.clozes ?? []).length) {
+      return { commit: false, result: { ok: false, code: 'CLOZE_NOT_FOUND' } };
+    }
+
+    entry.clozes = clozes;
+    return { commit: true, result: { ok: true, clozes } };
+  });
+}
+
+export function gradeEntryCard(
+  entryId: string,
+  clozeId: string | undefined,
+  grade: ReviewGrade,
+): Promise<GradeCardResult> {
+  return enqueue(async () => {
+    const entries = await listEntries();
+    const entry = entries.find(({ id }) => id === entryId);
+    if (!entry) return { ok: false, code: 'ENTRY_NOT_FOUND' };
+
+    const now = Date.now();
+    let previousState: CardState;
+    let graded: ReviewCard;
+
+    if (clozeId === undefined) {
+      if (entry.kind !== 'word') return { ok: false, code: 'ENTRY_NOT_WORD' };
+
+      const previous = ensureReviewCard(entry.review, now);
+      previousState = previous.state;
+      graded = gradeCard(previous, grade, now);
+      entry.review = graded;
+    } else {
+      if (entry.kind !== 'sentence') return { ok: false, code: 'ENTRY_NOT_SENTENCE' };
+
+      const cloze = entry.clozes?.find(({ id }) => id === clozeId);
+      if (!cloze) return { ok: false, code: 'CLOZE_NOT_FOUND' };
+
+      const previous = ensureReviewCard(cloze.review, now);
+      previousState = previous.state;
+      graded = gradeCard(previous, grade, now);
+      cloze.review = graded;
+    }
+
+    const record: ReviewLogRecord = {
+      entryId,
+      ...(clozeId === undefined ? {} : { clozeId }),
+      cardKind: clozeId === undefined ? 'word' : 'cloze',
+      grade,
+      reviewedAt: now,
+      previousState,
+      elapsedDays: graded.elapsedDays,
+      scheduledDays: graded.scheduledDays,
+    };
+    const log = [...(await listReviewLog()), record].slice(-reviewLogLimit);
+
+    await browser.storage.local.set({ [entriesKey]: entries, [reviewLogKey]: log });
+    return { ok: true, card: graded };
   });
 }

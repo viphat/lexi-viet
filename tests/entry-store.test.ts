@@ -1,15 +1,23 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import {
+  addCloze,
   ensureDefaultDictionary,
   getActiveDictionary,
   getDictionaryStatus,
+  getReviewSettings,
+  gradeEntryCard,
   importDictionary,
   listEntries,
+  listReviewLog,
   mutateEntries,
   patchEntry,
+  removeCloze,
   restoreDefaultDictionary,
+  saveReviewSettings,
 } from '../src/lib/entry-store';
+import { reviewLogLimit } from '../src/shared/review';
+import type { SentenceEntry, WordEntry } from '../src/shared/model';
 
 const validImportText = JSON.stringify({
   format: 'lexiviet.dictionary',
@@ -108,5 +116,177 @@ describe('entry store', () => {
 
     await expect(getDictionaryStatus()).resolves.toEqual({ available: false });
     await expect(getActiveDictionary()).resolves.toBeUndefined();
+  });
+});
+
+const sentenceEntry = (id: string): SentenceEntry => ({
+  kind: 'sentence',
+  id,
+  text: 'We take it into account every time.',
+  note: '',
+  tags: [],
+  source: {
+    sourceTitle: '', sourceUrl: '', sourceDomain: '', surrounding: '', capturedAt: 1,
+  },
+  createdAt: 1,
+  updatedAt: 1,
+  status: 'inbox',
+});
+
+describe('cloze storage', () => {
+  it('adds a cloze with a fresh card and leaves the sentence text alone', async () => {
+    await mutateEntries((entries) => entries.push(sentenceEntry('sentence-1')));
+
+    const result = await addCloze('sentence-1', 1, 4);
+    expect(result.ok).toBe(true);
+
+    const [stored] = await listEntries() as SentenceEntry[];
+    expect(stored.text).toBe('We take it into account every time.');
+    expect(stored.clozes).toHaveLength(1);
+    expect(stored.clozes?.[0]).toMatchObject({ tokenStart: 1, tokenEnd: 4 });
+    expect(stored.clozes?.[0].review.state).toBe('new');
+  });
+
+  it('rejects a cloze on a word entry and on a missing entry', async () => {
+    await mutateEntries((entries) => entries.push(word('word-1')));
+
+    await expect(addCloze('word-1', 0, 1))
+      .resolves.toEqual({ ok: false, code: 'ENTRY_NOT_SENTENCE' });
+    await expect(addCloze('missing', 0, 1))
+      .resolves.toEqual({ ok: false, code: 'ENTRY_NOT_FOUND' });
+  });
+
+  it('does not write storage when a cloze is rejected', async () => {
+    await mutateEntries((entries) => entries.push(sentenceEntry('sentence-1')));
+    const set = vi.spyOn(chrome.storage.local, 'set');
+
+    await expect(addCloze('sentence-1', 5, 2))
+      .resolves.toEqual({ ok: false, code: 'CLOZE_RANGE_INVALID' });
+    expect(set).not.toHaveBeenCalled();
+    set.mockRestore();
+  });
+
+  it('removes a cloze by id and reports a missing one', async () => {
+    await mutateEntries((entries) => entries.push(sentenceEntry('sentence-1')));
+    const added = await addCloze('sentence-1', 1, 4);
+    if (!added.ok) throw new Error('expected the cloze to be added');
+
+    await expect(removeCloze('sentence-1', added.clozes[0].id))
+      .resolves.toEqual({ ok: true, clozes: [] });
+    await expect(removeCloze('sentence-1', 'gone'))
+      .resolves.toEqual({ ok: false, code: 'CLOZE_NOT_FOUND' });
+  });
+});
+
+describe('grading storage', () => {
+  it('persists a graded word card and appends one log record', async () => {
+    await mutateEntries((entries) => entries.push(word('word-1')));
+
+    const result = await gradeEntryCard('word-1', undefined, 'good');
+    expect(result.ok).toBe(true);
+
+    const [stored] = await listEntries() as WordEntry[];
+    expect(stored.review?.state).toBe('learning');
+    expect(stored.text).toBe('word-1');
+
+    const log = await listReviewLog();
+    expect(log).toHaveLength(1);
+    expect(log[0]).toMatchObject({
+      entryId: 'word-1', cardKind: 'word', grade: 'good', previousState: 'new',
+    });
+    expect(log[0].clozeId).toBeUndefined();
+  });
+
+  it('persists a graded cloze card against its sentence', async () => {
+    await mutateEntries((entries) => entries.push(sentenceEntry('sentence-1')));
+    const added = await addCloze('sentence-1', 1, 4);
+    if (!added.ok) throw new Error('expected the cloze to be added');
+    const clozeId = added.clozes[0].id;
+
+    await expect(gradeEntryCard('sentence-1', clozeId, 'again'))
+      .resolves.toMatchObject({ ok: true });
+
+    const [stored] = await listEntries() as SentenceEntry[];
+    expect(stored.clozes?.[0].review.state).toBe('learning');
+    expect((await listReviewLog())[0]).toMatchObject({ cardKind: 'cloze', clozeId });
+  });
+
+  it('rejects mismatched card kinds and a missing cloze without writing', async () => {
+    await mutateEntries((entries) => {
+      entries.push(word('word-1'));
+      entries.push(sentenceEntry('sentence-1'));
+    });
+
+    await expect(gradeEntryCard('word-1', 'cloze-x', 'good'))
+      .resolves.toEqual({ ok: false, code: 'ENTRY_NOT_SENTENCE' });
+    await expect(gradeEntryCard('sentence-1', undefined, 'good'))
+      .resolves.toEqual({ ok: false, code: 'ENTRY_NOT_WORD' });
+    await expect(gradeEntryCard('sentence-1', 'cloze-x', 'good'))
+      .resolves.toEqual({ ok: false, code: 'CLOZE_NOT_FOUND' });
+    await expect(gradeEntryCard('missing', undefined, 'good'))
+      .resolves.toEqual({ ok: false, code: 'ENTRY_NOT_FOUND' });
+    expect(await listReviewLog()).toEqual([]);
+  });
+
+  it('trims the oldest records once the log cap is reached', async () => {
+    await mutateEntries((entries) => entries.push(word('word-1')));
+    await chrome.storage.local.set({
+      reviewLog: Array.from({ length: reviewLogLimit }, (_, index) => ({
+        entryId: `old-${index}`,
+        cardKind: 'word',
+        grade: 'good',
+        reviewedAt: index,
+        previousState: 'review',
+        elapsedDays: 0,
+        scheduledDays: 1,
+      })),
+    });
+
+    await gradeEntryCard('word-1', undefined, 'good');
+
+    const log = await listReviewLog();
+    expect(log).toHaveLength(reviewLogLimit);
+    expect(log[0].entryId).toBe('old-1');
+    expect(log[log.length - 1].entryId).toBe('word-1');
+  });
+
+  it('serializes a grade against a concurrent capture', async () => {
+    await mutateEntries((entries) => entries.push(word('word-1')));
+
+    await Promise.all([
+      gradeEntryCard('word-1', undefined, 'good'),
+      mutateEntries((entries) => entries.push(word('word-2'))),
+    ]);
+
+    const entries = await listEntries() as WordEntry[];
+    expect(entries.map((entry) => entry.id).sort()).toEqual(['word-1', 'word-2']);
+    expect(entries.find((entry) => entry.id === 'word-1')?.review?.state).toBe('learning');
+  });
+});
+
+describe('review settings storage', () => {
+  it('defaults the daily new limit and round-trips a valid value', async () => {
+    await expect(getReviewSettings()).resolves.toEqual({ dailyNewLimit: 20 });
+    await expect(saveReviewSettings(5)).resolves.toEqual({
+      ok: true, settings: { dailyNewLimit: 5 },
+    });
+    await expect(getReviewSettings()).resolves.toEqual({ dailyNewLimit: 5 });
+  });
+
+  it('rejects an out-of-range or fractional limit without writing', async () => {
+    await expect(saveReviewSettings(-1)).resolves.toEqual({ ok: false, code: 'INVALID_SETTING' });
+    await expect(saveReviewSettings(501)).resolves.toEqual({ ok: false, code: 'INVALID_SETTING' });
+    await expect(saveReviewSettings(1.5)).resolves.toEqual({ ok: false, code: 'INVALID_SETTING' });
+    await expect(getReviewSettings()).resolves.toEqual({ dailyNewLimit: 20 });
+  });
+
+  it('falls back to the default when the stored record is malformed', async () => {
+    await chrome.storage.local.set({ reviewSettings: { dailyNewLimit: 'lots' } });
+    await expect(getReviewSettings()).resolves.toEqual({ dailyNewLimit: 20 });
+  });
+
+  it('treats a malformed review log as empty', async () => {
+    await chrome.storage.local.set({ reviewLog: 'not-a-log' });
+    await expect(listReviewLog()).resolves.toEqual([]);
   });
 });
