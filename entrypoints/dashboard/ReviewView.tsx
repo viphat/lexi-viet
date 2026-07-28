@@ -146,11 +146,14 @@ export function ReviewView() {
   const playPronunciation = async () => {
     if (!current || current.cardKind !== 'word') return;
 
+    const generation = lookupGeneration.current;
     setDictionaryFeedback(null);
     try {
       const result = await browser.runtime.sendMessage({
         type: 'play-pronunciation', entryId: current.entryId,
       }) as PronunciationResult;
+      if (generation !== lookupGeneration.current) return;
+
       if (result.ok) {
         setDictionaryFeedback({ kind: 'success', message: 'Pronunciation started.' });
       } else if (result.code === 'TTS_UNAVAILABLE') {
@@ -159,6 +162,7 @@ export function ReviewView() {
         setDictionaryFeedback({ kind: 'error', message: 'Could not play pronunciation.' });
       }
     } catch {
+      if (generation !== lookupGeneration.current) return;
       setDictionaryFeedback({ kind: 'error', message: 'Could not play pronunciation.' });
     }
   };

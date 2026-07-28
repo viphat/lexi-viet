@@ -65,7 +65,7 @@ describe('StatisticsView', () => {
     render(<StatisticsView />);
 
     expect(await screen.findByText(
-      'The review log is at its cap, so this is not a lifetime total.',
+      'The review log is at its cap, so older reviews are dropped as new ones arrive and this may not be a lifetime total.',
     )).toBeTruthy();
   });
 

@@ -27,9 +27,10 @@ These are not style preferences. Breaking one is a defect.
   `Card` (snake_case, `Date`, numeric enum) and the JSON-safe persisted
   `ReviewCard` (epoch ms, lowercase string state) that survives storage.
 - **Pure modules take `now: number`.** `tokenize.ts`, `cloze.ts`, `srs.ts`, and
-  `review-queue.ts` never call `Date.now()`; background handlers and the entry
-  store read the clock. This is what makes local-midnight and streak behavior
-  deterministically testable.
+  `review-queue.ts` never call `Date.now()`; the clock is read only in
+  background-side code: `entrypoints/background.ts`, `entry-store.ts`,
+  `capture-service.ts`, and `source.ts`. This is what makes local-midnight and
+  streak behavior deterministically testable.
 - **A rejected request writes nothing.** Validate before mutating: a rejecting
   path must return before any `set`. `mutateEntries` always writes, so paths
   that can reject use `mutateEntriesConditionally`, which writes only on
@@ -88,7 +89,7 @@ data; users convert a local file with `scripts/convert-kaikki.mjs` and import it
 
 | Path | Responsibility |
 | --- | --- |
-| `entrypoints/background.ts` | Typed request routing and write initiator; reads the clock alongside `entry-store.ts`. |
+| `entrypoints/background.ts` | Typed request routing and write initiator; reads the clock. |
 | `entrypoints/dashboard/` | Tabbed dashboard: Collection, Review, Statistics. |
 | `entrypoints/popup/` | Compact capture actions. Owns no persistence. |
 | `src/lib/entry-store.ts` | Sole storage accessor and serialized mutation queue. |

@@ -113,7 +113,7 @@ export function StatisticsView() {
             <Metric label="Retained review records">{stats.retainedReviews}</Metric>
           </dl>
           {stats.trimmed && (
-            <p>The review log is at its cap, so this is not a lifetime total.</p>
+            <p>The review log is at its cap, so older reviews are dropped as new ones arrive and this may not be a lifetime total.</p>
           )}
           <h3>Cards by state</h3>
           <StateCounts title="Words" counts={stats.words} />
