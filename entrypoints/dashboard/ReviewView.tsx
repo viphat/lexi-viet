@@ -1,6 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { browser } from 'wxt/browser';
 import { blankedSentence, clozeAnswer } from '../../src/lib/cloze';
+import type {
+  DictionaryLookupResult,
+  DictionaryLookupRuntimeResult,
+} from '../../src/shared/dictionary';
+import type { PronunciationResult } from '../../src/shared/model';
 import {
   reviewGrades,
   type CardKind,
@@ -10,6 +15,7 @@ import {
   type ReviewQueue,
   type ReviewQueueCard,
 } from '../../src/shared/review';
+import { LookupDetail } from './DictionaryPanel';
 
 type KindFilter = 'all' | CardKind;
 
@@ -40,6 +46,11 @@ function ClozePrompt({ card, revealed }: { card: ClozeQueueCard; revealed: boole
   );
 }
 
+type DictionaryFeedback = {
+  kind: 'error' | 'success';
+  message: string;
+};
+
 export function ReviewView() {
   const [queue, setQueue] = useState<ReviewQueue | null>(null);
   const [filter, setFilter] = useState<KindFilter>('all');
@@ -47,6 +58,15 @@ export function ReviewView() {
   const [revealed, setRevealed] = useState(false);
   const [error, setError] = useState('');
   const [grading, setGrading] = useState(false);
+  const [lookupResult, setLookupResult] = useState<DictionaryLookupResult | null>(null);
+  const [dictionaryFeedback, setDictionaryFeedback] = useState<DictionaryFeedback | null>(null);
+  const lookupGeneration = useRef(0);
+
+  const resetLookup = () => {
+    lookupGeneration.current += 1;
+    setLookupResult(null);
+    setDictionaryFeedback(null);
+  };
 
   useEffect(() => {
     void browser.runtime.sendMessage({ type: 'list-review-queue' })
@@ -76,6 +96,7 @@ export function ReviewView() {
       }) as GradeCardResult;
 
       setRevealed(false);
+      resetLookup();
       if (!result.ok) {
         setError('That card is no longer available.');
         const key = cardKey(current);
@@ -93,6 +114,55 @@ export function ReviewView() {
     }
   };
 
+  const lookupDictionary = async () => {
+    if (!current || current.cardKind !== 'word') return;
+
+    const generation = lookupGeneration.current + 1;
+    lookupGeneration.current = generation;
+    setDictionaryFeedback(null);
+    setLookupResult(null);
+    try {
+      const result = await browser.runtime.sendMessage({
+        type: 'lookup-dictionary', entryId: current.entryId,
+      }) as DictionaryLookupRuntimeResult;
+      if (generation !== lookupGeneration.current) return;
+
+      if ('ok' in result) {
+        setDictionaryFeedback({
+          kind: 'error',
+          message: result.code === 'DEFAULT_UNAVAILABLE'
+            ? 'The default dictionary is unavailable. Import a dictionary to look up entries.'
+            : 'This word entry is no longer available.',
+        });
+        return;
+      }
+      setLookupResult(result);
+    } catch {
+      if (generation !== lookupGeneration.current) return;
+      setDictionaryFeedback({ kind: 'error', message: 'Could not look up this entry.' });
+    }
+  };
+
+  const playPronunciation = async () => {
+    if (!current || current.cardKind !== 'word') return;
+
+    setDictionaryFeedback(null);
+    try {
+      const result = await browser.runtime.sendMessage({
+        type: 'play-pronunciation', entryId: current.entryId,
+      }) as PronunciationResult;
+      if (result.ok) {
+        setDictionaryFeedback({ kind: 'success', message: 'Pronunciation started.' });
+      } else if (result.code === 'TTS_UNAVAILABLE') {
+        setDictionaryFeedback({ kind: 'error', message: 'Pronunciation is not available on this device.' });
+      } else {
+        setDictionaryFeedback({ kind: 'error', message: 'Could not play pronunciation.' });
+      }
+    } catch {
+      setDictionaryFeedback({ kind: 'error', message: 'Could not play pronunciation.' });
+    }
+  };
+
   return (
     <section className="review-view" aria-label="Review">
       <div className="review-controls">
@@ -100,11 +170,13 @@ export function ReviewView() {
           Card type
           <select
             value={filter}
+            disabled={grading}
             onChange={(event) => {
               setFilter(event.target.value as KindFilter);
               setIndex(0);
               setRevealed(false);
               setError('');
+              resetLookup();
             }}
           >
             <option value="all">All cards</option>
@@ -138,6 +210,19 @@ export function ReviewView() {
                   {current.occurrences[0]?.surrounding && (
                     <blockquote>{current.occurrences[0].surrounding}</blockquote>
                   )}
+                  <div className="dictionary-actions">
+                    <button type="button" onClick={() => void lookupDictionary()}>Look up dictionary</button>
+                    <button type="button" onClick={() => void playPronunciation()}>Play pronunciation</button>
+                  </div>
+                  {dictionaryFeedback && (
+                    <p
+                      className={dictionaryFeedback.kind === 'error' ? 'error' : 'success'}
+                      role={dictionaryFeedback.kind === 'error' ? 'alert' : 'status'}
+                    >
+                      {dictionaryFeedback.message}
+                    </p>
+                  )}
+                  {lookupResult && <LookupDetail result={lookupResult} />}
                 </>
               )}
               {current.cardKind === 'cloze' && current.source.surrounding && (

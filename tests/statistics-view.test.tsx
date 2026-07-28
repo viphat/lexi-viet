@@ -40,6 +40,15 @@ describe('StatisticsView', () => {
     expect(screen.getByLabelText('Clozes relearning').textContent).toBe('1');
   });
 
+  it('reports a singular streak of one day', async () => {
+    chrome.runtime.sendMessage = vi.fn()
+      .mockResolvedValueOnce(stats({ streakDays: 1 }))
+      .mockResolvedValueOnce({ dailyNewLimit: 20 });
+    render(<StatisticsView />);
+
+    expect((await screen.findByLabelText('Current streak')).textContent).toBe('1 day');
+  });
+
   it('shows a dash for pass rate when the window holds no reviews', async () => {
     chrome.runtime.sendMessage = vi.fn()
       .mockResolvedValueOnce(stats({ passRate: null, reviewsInWindow: 0 }))
@@ -56,7 +65,7 @@ describe('StatisticsView', () => {
     render(<StatisticsView />);
 
     expect(await screen.findByText(
-      'Older reviews have been trimmed, so this is not a lifetime total.',
+      'The review log is at its cap, so this is not a lifetime total.',
     )).toBeTruthy();
   });
 

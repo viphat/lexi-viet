@@ -27,12 +27,16 @@ These are not style preferences. Breaking one is a defect.
   `Card` (snake_case, `Date`, numeric enum) and the JSON-safe persisted
   `ReviewCard` (epoch ms, lowercase string state) that survives storage.
 - **Pure modules take `now: number`.** `tokenize.ts`, `cloze.ts`, `srs.ts`, and
-  `review-queue.ts` never call `Date.now()`; background handlers supply the clock.
-  This is what makes local-midnight and streak behavior deterministically testable.
-- **A rejected request writes nothing.** Validate before mutating. `mutateEntries`
-  always writes, so paths that can reject use `mutateEntriesConditionally`, which
-  writes only on `commit: true`. A mutator must not mutate an entry before
-  returning `commit: false`.
+  `review-queue.ts` never call `Date.now()`; background handlers and the entry
+  store read the clock. This is what makes local-midnight and streak behavior
+  deterministically testable.
+- **A rejected request writes nothing.** Validate before mutating: a rejecting
+  path must return before any `set`. `mutateEntries` always writes, so paths
+  that can reject use `mutateEntriesConditionally`, which writes only on
+  `commit: true` — a mutator must not mutate an entry before returning
+  `commit: false`. Not every rejecting path goes through
+  `mutateEntriesConditionally`, though: `gradeEntryCard` can reject four ways
+  and returns before any `set` via a bare `enqueue` instead.
 - **Source English is never rewritten.** `entry.text` is immutable. Phase 3 adds
   no sentence-text editing, and that invariant is precisely what makes storing
   clozes as token index spans safe — indices cannot drift.
@@ -84,7 +88,7 @@ data; users convert a local file with `scripts/convert-kaikki.mjs` and import it
 
 | Path | Responsibility |
 | --- | --- |
-| `entrypoints/background.ts` | Typed request routing; the only clock reader and write initiator. |
+| `entrypoints/background.ts` | Typed request routing and write initiator; reads the clock alongside `entry-store.ts`. |
 | `entrypoints/dashboard/` | Tabbed dashboard: Collection, Review, Statistics. |
 | `entrypoints/popup/` | Compact capture actions. Owns no persistence. |
 | `src/lib/entry-store.ts` | Sole storage accessor and serialized mutation queue. |

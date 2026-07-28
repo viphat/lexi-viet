@@ -3,6 +3,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { ReviewView } from '../entrypoints/dashboard/ReviewView';
+import type { DictionaryLookupResult } from '../src/shared/dictionary';
 import type { ReviewCard, ReviewQueue } from '../src/shared/review';
 
 const card: ReviewCard = {
@@ -33,6 +34,13 @@ const wordCard2 = {
   ...wordCard,
   entryId: 'word-2',
   text: 'bear in mind',
+};
+
+const lookupResult: DictionaryLookupResult = {
+  kind: 'exact',
+  query: 'take into account',
+  headword: 'take into account',
+  senses: [{ meanings: ['tính đến'] }],
 };
 
 const clozeCard = {
@@ -158,5 +166,92 @@ describe('ReviewView', () => {
       .toContain('That card is no longer available.');
     expect(screen.queryByText('take into account')).toBeNull();
     expect(screen.getByText('bear in mind')).toBeTruthy();
+  });
+
+  it('offers dictionary lookup and pronunciation on a revealed word card', async () => {
+    chrome.runtime.sendMessage = vi.fn()
+      .mockResolvedValueOnce(queue({ cards: [wordCard], newAdmitted: 1 }));
+    const user = userEvent.setup();
+    render(<ReviewView />);
+
+    await screen.findByText('take into account');
+    await user.click(screen.getByRole('button', { name: 'Show answer' }));
+
+    expect(screen.getByRole('button', { name: 'Look up dictionary' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Play pronunciation' })).toBeTruthy();
+  });
+
+  it('looks up the dictionary for the revealed word card and renders the definition', async () => {
+    chrome.runtime.sendMessage = vi.fn()
+      .mockResolvedValueOnce(queue({ cards: [wordCard], newAdmitted: 1 }))
+      .mockResolvedValueOnce(lookupResult);
+    const user = userEvent.setup();
+    render(<ReviewView />);
+
+    await screen.findByText('take into account');
+    await user.click(screen.getByRole('button', { name: 'Show answer' }));
+    await user.click(screen.getByRole('button', { name: 'Look up dictionary' }));
+
+    expect(chrome.runtime.sendMessage).toHaveBeenLastCalledWith({
+      type: 'lookup-dictionary', entryId: 'word-1',
+    });
+    expect(await screen.findByText('tính đến')).toBeTruthy();
+  });
+
+  it('plays pronunciation for the revealed word card', async () => {
+    chrome.runtime.sendMessage = vi.fn()
+      .mockResolvedValueOnce(queue({ cards: [wordCard], newAdmitted: 1 }))
+      .mockResolvedValueOnce({ ok: true });
+    const user = userEvent.setup();
+    render(<ReviewView />);
+
+    await screen.findByText('take into account');
+    await user.click(screen.getByRole('button', { name: 'Show answer' }));
+    await user.click(screen.getByRole('button', { name: 'Play pronunciation' }));
+
+    expect(chrome.runtime.sendMessage).toHaveBeenLastCalledWith({
+      type: 'play-pronunciation', entryId: 'word-1',
+    });
+  });
+
+  it('offers no dictionary or pronunciation action on a revealed cloze card', async () => {
+    chrome.runtime.sendMessage = vi.fn()
+      .mockResolvedValueOnce(queue({ cards: [clozeCard], newAdmitted: 1 }));
+    const user = userEvent.setup();
+    render(<ReviewView />);
+
+    await screen.findByText('We [...] into account.');
+    await user.click(screen.getByRole('button', { name: 'Show answer' }));
+
+    expect(screen.queryByRole('button', { name: 'Look up dictionary' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Play pronunciation' })).toBeNull();
+  });
+
+  it('prevents a double submit while a grade request is in flight', async () => {
+    let resolveGrade: (value: unknown) => void = () => {};
+    const deferred = new Promise((resolve) => {
+      resolveGrade = resolve;
+    });
+    chrome.runtime.sendMessage = vi.fn()
+      .mockResolvedValueOnce(queue({ cards: [wordCard], newAdmitted: 1 }))
+      .mockImplementationOnce(() => deferred);
+    const user = userEvent.setup();
+    render(<ReviewView />);
+
+    await screen.findByText('take into account');
+    await user.click(screen.getByRole('button', { name: 'Show answer' }));
+
+    const goodButton = screen.getByRole('button', { name: 'Good' }) as HTMLButtonElement;
+    await user.click(goodButton);
+    await user.click(goodButton);
+
+    expect(
+      (chrome.runtime.sendMessage as ReturnType<typeof vi.fn>).mock.calls
+        .filter(([message]) => (message as { type: string }).type === 'grade-card'),
+    ).toHaveLength(1);
+    expect(goodButton.disabled).toBe(true);
+
+    resolveGrade({ ok: true, card: { ...card, state: 'learning' } });
+    await screen.findByText('Nothing is due right now.');
   });
 });

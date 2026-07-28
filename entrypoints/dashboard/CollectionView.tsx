@@ -260,6 +260,7 @@ export function CollectionView() {
               <SourceList entry={selected} />
               {selected.kind === 'sentence' && (
                 <ClozeEditor
+                  key={selected.id}
                   entry={selected}
                   onClozesChanged={(clozes) => setEntries((current) => current.map((entry) =>
                     entry.id === selected.id && entry.kind === 'sentence'

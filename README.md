@@ -183,13 +183,18 @@ checking, grade undo, and review notifications are out of scope.
 4. Open the Review tab. Confirm the word and the cloze both appear, that the
    cloze prompt hides its span behind `[...]`, and that the answer stays hidden
    until you click **Show answer**.
-5. Grade a card with each of Again, Hard, Good, and Easy. Confirm the queue
-   advances and no error appears.
+5. Grade the two cards you have. Grading is Again, Hard, Good, or Easy;
+   confirm the queue advances and no error appears. Trying all four grades in
+   one sitting is not possible with only two cards, since a graded card's next
+   due time can be minutes to days out — revisit the tab as cards come due to
+   exercise the remaining grades.
 6. Open the Statistics tab. Confirm due counts, state counts, a pass rate, and a
    streak of 1 day. Set the daily new-card limit to 0, reopen the Review tab, and
    confirm it reports the limit is reached.
 7. Archive a reviewed word on the Collection tab and confirm it leaves the review
-   queue. Restore it and confirm it returns.
+   queue. Restore it and confirm it is no longer suspended; since `ReviewView`
+   only fetches the queue on mount, re-enter the Review tab once the card is
+   due again to see it reappear.
 8. Reload the dashboard and confirm cards, clozes, and statistics persist.
 9. Inspect the background service worker console; no network request is made
    during any step.

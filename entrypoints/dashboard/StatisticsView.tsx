@@ -106,12 +106,14 @@ export function StatisticsView() {
             <Metric label="Pass rate">
               {stats.passRate === null ? '—' : `${Math.round(stats.passRate * 100)}%`}
             </Metric>
-            <Metric label="Current streak">{`${stats.streakDays} days`}</Metric>
+            <Metric label="Current streak">
+              {stats.streakDays === 1 ? '1 day' : `${stats.streakDays} days`}
+            </Metric>
             <Metric label="Reviews in the last 30 days">{stats.reviewsInWindow}</Metric>
             <Metric label="Retained review records">{stats.retainedReviews}</Metric>
           </dl>
           {stats.trimmed && (
-            <p>Older reviews have been trimmed, so this is not a lifetime total.</p>
+            <p>The review log is at its cap, so this is not a lifetime total.</p>
           )}
           <h3>Cards by state</h3>
           <StateCounts title="Words" counts={stats.words} />
