@@ -1,4 +1,5 @@
 import type { DictionaryRuntimeRequest } from './dictionary';
+import type { Cloze, ReviewCard, ReviewRuntimeRequest } from './review';
 
 export type Status = 'inbox' | 'archived';
 
@@ -23,6 +24,7 @@ export interface WordEntry {
   createdAt: number;
   updatedAt: number;
   status: Status;
+  review?: ReviewCard;
 }
 
 export interface SentenceEntry {
@@ -35,6 +37,7 @@ export interface SentenceEntry {
   createdAt: number;
   updatedAt: number;
   status: Status;
+  clozes?: Cloze[];
 }
 
 export type Entry = WordEntry | SentenceEntry;
@@ -68,7 +71,8 @@ export type LexiVietRequest =
   | { type: 'patch-entry'; input: PatchEntryInput }
   | { type: 'open-dashboard' }
   | DictionaryRuntimeRequest
-  | { type: 'play-pronunciation'; entryId: string };
+  | { type: 'play-pronunciation'; entryId: string }
+  | ReviewRuntimeRequest;
 
 export type EntryWordActionErrorCode = 'ENTRY_NOT_FOUND' | 'ENTRY_NOT_WORD';
 
