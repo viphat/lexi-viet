@@ -45,3 +45,22 @@ blockquote { margin: .25rem 0; color: #3d4a60; }
 .error { color: #a61b1b; font-weight: 600; }
 .success { color: #176133; font-weight: 600; }
 @media (max-width: 720px) { .dashboard-shell { padding: 1rem; } .filters, .dashboard-content, .dictionary-manager { grid-template-columns: 1fr; } }
+.dashboard-tabs {
+  display: flex;
+  gap: 0.5rem;
+  margin: 0 0 1rem;
+  border-bottom: 1px solid #d0d7de;
+}
+
+.dashboard-tabs button {
+  background: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+  cursor: pointer;
+  padding: 0.5rem 0.75rem;
+}
+
+.dashboard-tabs button.selected {
+  border-bottom-color: #0969da;
+  font-weight: 600;
+}

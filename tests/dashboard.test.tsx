@@ -460,4 +460,18 @@ describe('DashboardApp', () => {
 
     expect(sendMessage).toHaveBeenCalledWith({ type: 'lookup-dictionary', entryId: 'w1' });
   });
+
+  it('shows Collection first and switches to the Review and Statistics tabs', async () => {
+    chrome.runtime.sendMessage = vi.fn().mockResolvedValue([]);
+    const user = userEvent.setup();
+    render(<DashboardApp />);
+
+    expect(await screen.findByRole('tab', { name: 'Collection', selected: true })).toBeTruthy();
+
+    await user.click(screen.getByRole('tab', { name: 'Review' }));
+    expect(screen.getByRole('tab', { name: 'Review', selected: true })).toBeTruthy();
+
+    await user.click(screen.getByRole('tab', { name: 'Statistics' }));
+    expect(screen.getByRole('tab', { name: 'Statistics', selected: true })).toBeTruthy();
+  });
 });
