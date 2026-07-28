@@ -20,6 +20,7 @@
 - Construct the scheduler as `fsrs({ enable_fuzz: false })`. The library default is already `false`, but pinning it explicitly stops a future library default from making LexiViet's tests flaky.
 - All Phase 3 visible strings are English.
 - A rejected request writes nothing to storage.
+- `@testing-library/jest-dom` is **not** installed and must not be added. Use plain DOM assertions in tests, matching the existing 84 tests: `expect(el.textContent).toContain('x')`, `expect(button.disabled).toBe(true)`, `expect(el).toBeTruthy()`. Never `toBeDisabled`, `toBeEnabled`, `toHaveTextContent`, or `toBeInTheDocument`.
 - Before handoff, run `npm run typecheck`, `npm run test:run`, and `npm run build`.
 
 ---
@@ -769,8 +770,8 @@ Create `tests/review-queue.test.ts`:
 import { describe, expect, it } from 'vitest';
 import { buildReviewQueue, deriveStatistics, localDayStart } from '../src/lib/review-queue';
 import { newCard } from '../src/lib/srs';
-import type { Entry } from '../src/shared/model';
-import type { ReviewCard, ReviewLogRecord } from '../src/shared/review';
+import type { SentenceEntry, WordEntry } from '../src/shared/model';
+import type { Cloze, ReviewCard, ReviewLogRecord } from '../src/shared/review';
 import { defaultReviewSettings, reviewLogLimit } from '../src/shared/review';
 
 const now = new Date(2026, 6, 28, 12, 0, 0).getTime();
@@ -790,7 +791,11 @@ const reviewCard = (due: number, overrides: Partial<ReviewCard> = {}): ReviewCar
   ...overrides,
 });
 
-const word = (id: string, createdAt: number, extra: Partial<Entry> = {}): Entry => ({
+const word = (
+  id: string,
+  createdAt: number,
+  extra: Partial<WordEntry> = {},
+): WordEntry => ({
   kind: 'word',
   id,
   text: id,
@@ -802,9 +807,9 @@ const word = (id: string, createdAt: number, extra: Partial<Entry> = {}): Entry 
   updatedAt: createdAt,
   status: 'inbox',
   ...extra,
-} as Entry);
+});
 
-const sentence = (id: string, clozes: Entry extends never ? never : any[]): Entry => ({
+const sentence = (id: string, clozes: Cloze[]): SentenceEntry => ({
   kind: 'sentence',
   id,
   text: 'We take it into account every time.',
@@ -815,7 +820,7 @@ const sentence = (id: string, clozes: Entry extends never ? never : any[]): Entr
   updatedAt: 1,
   status: 'inbox',
   clozes,
-} as Entry);
+});
 
 const logRecord = (overrides: Partial<ReviewLogRecord> = {}): ReviewLogRecord => ({
   entryId: 'word-1',
@@ -1476,9 +1481,8 @@ export async function getReviewSettings(): Promise<ReviewSettings> {
   const stored = (await browser.storage.local.get(reviewSettingsKey))[reviewSettingsKey] as
     | Partial<ReviewSettings>
     | undefined;
-  return isValidLimit(stored?.dailyNewLimit)
-    ? { dailyNewLimit: stored.dailyNewLimit }
-    : defaultReviewSettings;
+  const limit = stored?.dailyNewLimit;
+  return isValidLimit(limit) ? { dailyNewLimit: limit } : defaultReviewSettings;
 }
 
 export function saveReviewSettings(dailyNewLimit: number): Promise<ReviewSettingsResult> {
@@ -2045,10 +2049,12 @@ describe('ClozeEditor', () => {
 
     const token = screen.getByRole('button', { name: 'take' });
     await user.click(token);
-    expect(screen.getByRole('button', { name: 'Add cloze' })).toBeEnabled();
+    const add = screen.getByRole('button', { name: 'Add cloze' }) as HTMLButtonElement;
+    expect(add.disabled).toBe(false);
 
     await user.click(token);
-    expect(screen.getByRole('button', { name: 'Add cloze' })).toBeDisabled();
+    expect((screen.getByRole('button', { name: 'Add cloze' }) as HTMLButtonElement).disabled)
+      .toBe(true);
   });
 
   it('reports a rejected span without clearing the selection', async () => {
@@ -2060,8 +2066,8 @@ describe('ClozeEditor', () => {
     await user.click(screen.getByRole('button', { name: 'take' }));
     await user.click(screen.getByRole('button', { name: 'Add cloze' }));
 
-    expect(await screen.findByRole('alert'))
-      .toHaveTextContent('That cloze already exists on this sentence.');
+    expect((await screen.findByRole('alert')).textContent)
+      .toContain('That cloze already exists on this sentence.');
   });
 
   it('lists existing clozes with their blanked preview and deletes one', async () => {
@@ -2454,8 +2460,8 @@ describe('ReviewView', () => {
     await user.click(screen.getByRole('button', { name: 'Show answer' }));
     await user.click(screen.getByRole('button', { name: 'Good' }));
 
-    expect(await screen.findByRole('alert'))
-      .toHaveTextContent('That card is no longer available.');
+    expect((await screen.findByRole('alert')).textContent)
+      .toContain('That card is no longer available.');
     expect(screen.queryByText('take into account')).toBeNull();
   });
 });
@@ -2748,11 +2754,11 @@ describe('StatisticsView', () => {
       .mockResolvedValueOnce({ dailyNewLimit: 20 });
     render(<StatisticsView />);
 
-    expect(await screen.findByText('4')).toBeTruthy();
-    expect(screen.getByText('75%')).toBeTruthy();
-    expect(screen.getByText('5 days')).toBeTruthy();
-    expect(screen.getByLabelText('Words in review')).toHaveTextContent('6');
-    expect(screen.getByLabelText('Clozes relearning')).toHaveTextContent('1');
+    expect((await screen.findByLabelText('Due now')).textContent).toBe('4');
+    expect(screen.getByLabelText('Pass rate').textContent).toBe('75%');
+    expect(screen.getByLabelText('Current streak').textContent).toBe('5 days');
+    expect(screen.getByLabelText('Words in review').textContent).toBe('6');
+    expect(screen.getByLabelText('Clozes relearning').textContent).toBe('1');
   });
 
   it('shows a dash for pass rate when the window holds no reviews', async () => {
@@ -2761,7 +2767,7 @@ describe('StatisticsView', () => {
       .mockResolvedValueOnce({ dailyNewLimit: 20 });
     render(<StatisticsView />);
 
-    expect(await screen.findByLabelText('Pass rate')).toHaveTextContent('—');
+    expect((await screen.findByLabelText('Pass rate')).textContent).toBe('—');
   });
 
   it('warns that a trimmed log is not a lifetime total', async () => {
@@ -2791,7 +2797,8 @@ describe('StatisticsView', () => {
     expect(chrome.runtime.sendMessage).toHaveBeenLastCalledWith({
       type: 'update-review-settings', dailyNewLimit: 8,
     });
-    expect(await screen.findByRole('status')).toHaveTextContent('Daily new-card limit saved.');
+    expect((await screen.findByRole('status')).textContent)
+      .toContain('Daily new-card limit saved.');
   });
 
   it('reports a rejected daily new limit', async () => {
@@ -2807,8 +2814,8 @@ describe('StatisticsView', () => {
     await user.type(input, '900');
     await user.click(screen.getByRole('button', { name: 'Save limit' }));
 
-    expect(await screen.findByRole('alert'))
-      .toHaveTextContent('Enter a whole number between 0 and 500.');
+    expect((await screen.findByRole('alert')).textContent)
+      .toContain('Enter a whole number between 0 and 500.');
   });
 });
 ```
