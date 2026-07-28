@@ -2986,45 +2986,29 @@ Add statistics styling to `entrypoints/dashboard/style.css`:
 }
 ```
 
-- [ ] **Step 4: Document Phase 3 in the README**
+- [ ] **Step 4: Verify the README's Phase 3 documentation matches what shipped**
 
-Append to `README.md`, after the existing Phase 1 sections:
+`README.md` already contains `## Phase 3 scope` and `## Phase 3 manual verification`
+sections, plus `AGENTS.md` architecture invariants. They were written ahead of this
+task, so your job is to check them against the code that now exists, not to append
+new sections.
 
-```markdown
-## Phase 3 scope
+Do all three:
 
-Phase 3 adds spaced-repetition review. Saved words and phrases become review
-cards, a parked sentence can receive up to ten clozes on contiguous word spans,
-and one mixed queue presents due cards with a configurable daily new-card limit.
-Grading uses Again, Hard, Good, and Easy through the FSRS scheduler in
-`src/lib/srs.ts`. A bounded review log of the newest 10,000 records feeds the
-Statistics tab.
+1. Walk the numbered steps under `## Phase 3 manual verification` against the
+   actual dashboard you just finished. Every control name it quotes (`Show answer`,
+   `Add cloze`, `Delete cloze`, `Look up dictionary`, `Play pronunciation`,
+   `Use default dictionary`, `Save limit`, the `Collection`/`Review`/`Statistics`
+   tab labels, and the `[...]` blank marker) must match the strings actually
+   rendered. Fix any drift in the README, not in the UI, unless the UI string is
+   the one that is wrong.
+2. Delete the `> **Status: in progress on this branch.**` blockquote at the top of
+   `## Phase 3 scope`. Phase 3 is complete once this task passes, so that banner
+   becomes false and must go.
+3. Confirm `AGENTS.md`'s "Where things live" table lists every module Phase 3
+   actually created, and that its permission array matches `wxt.config.ts`.
 
-Scheduling runs entirely in the browser. Phase 3 adds no manifest permission and
-makes no network request. Reverse Vietnamese-to-English cards, typed answer
-checking, and review notifications are out of scope.
-
-## Phase 3 manual verification
-
-1. Run `npm run dev` and load `.output/chrome-mv3-dev` in `chrome://extensions`.
-2. Capture a word and a sentence, then open the dashboard.
-3. On the Collection tab, select the sentence, click two neighbouring words, and
-   add a cloze. Confirm the blanked preview appears and that adding the same span
-   twice is rejected.
-4. Open the Review tab. Confirm the word and the cloze both appear, that the
-   cloze prompt hides its span behind `[...]`, and that the answer stays hidden
-   until you click **Show answer**.
-5. Grade a card with each of Again, Hard, Good, and Easy. Confirm the queue
-   advances and no error appears.
-6. Open the Statistics tab. Confirm due counts, state counts, a pass rate, and a
-   streak of 1 day. Set the daily new-card limit to 0, reopen the Review tab, and
-   confirm it reports the limit is reached.
-7. Archive a reviewed word on the Collection tab and confirm it leaves the review
-   queue. Restore it and confirm it returns.
-8. Reload the dashboard and confirm cards, clozes, and statistics persist.
-9. Inspect the background service worker console; no network request is made
-   during any step.
-```
+Report any drift you found and fixed as part of your report.
 
 - [ ] **Step 5: Run the full release verification**
 

@@ -1,6 +1,13 @@
 # LexiViet
 
-LexiViet is a Chrome extension for saving English vocabulary from reading contexts.
+LexiViet is a local-first Chrome extension for Vietnamese speakers learning
+English while reading the web. It captures English words, phrases, and sentences
+with their source context, explains them in Vietnamese from a dictionary you
+import, speaks them with the browser's local text-to-speech, and schedules recall
+with FSRS spaced repetition.
+
+Your data stays in your browser. LexiViet makes no network request: it has no host
+permissions, downloads no dictionary, and sends no text to any service.
 
 ## Prerequisites
 
@@ -41,11 +48,27 @@ Create a production build:
 npm run build
 ```
 
+## Features by phase
+
+| Phase | Outcome |
+| --- | --- |
+| 1 | Capture words, phrases, and sentences; browse them in a dashboard |
+| 2 | Import an English-to-Vietnamese dictionary; local English pronunciation |
+| 3 | FSRS review of words, sentence clozes, and study statistics |
+| 4–6 | Translation/AI, export/backup, encrypted folder sync (not yet built) |
+
+The permission set is exactly `activeTab`, `contextMenus`, `scripting`, `storage`,
+and `tts`. There are no host permissions.
+
 ## Local English-to-Vietnamese dictionaries
 
 LexiViet imports provider-neutral `lexiviet.dictionary` V1 JSON files from the
 dashboard. Dictionary files stay on the user's device; the extension does not
 download dictionary data or send lookup text to a dictionary service.
+
+Lookup runs against the saved entry's own text, in this order: exact headword,
+then single-word base form, then per-component matches for a multi-word phrase,
+then no result. Imported definitions are always rendered as plain text.
 
 ### FVDP release gate
 
@@ -55,6 +78,9 @@ bundle an FVDP dictionary, and a release must not generate or add
 `public/dictionaries/fvdp-v1.json` until primary-source redistribution terms
 have been established and approved. The source record and current gate are in
 `third_party/fvdp/NOTICE.md`.
+
+Until that gate clears, a fresh install has no dictionary: lookup reports that the
+default dictionary is unavailable until you import one.
 
 ### Convert a local Kaikki extract
 
@@ -77,6 +103,16 @@ dictionary remains responsible for preserving the required attribution and
 complying with the licence's share-alike terms, including checking the source
 file's dump date and attribution information.
 
+## Pronunciation
+
+Selecting a saved word or phrase offers **Play pronunciation**, which speaks the
+saved English text through Chrome's local text-to-speech. LexiViet chooses a named
+English voice that is not remote and belongs to an identified speech engine, and
+passes both the voice name and its extension id so a duplicate voice name cannot
+resolve to a different engine. If no fully identified local voice is available,
+pronunciation reports itself unavailable rather than falling back to a network
+voice. No audio is recorded, cached, or stored.
+
 ## Phase 1 scope
 
 Phase 1 establishes a Chrome Manifest V3 extension foundation for capturing selected words and sentences, storing entries locally, and presenting the initial popup and dashboard experiences. It uses only the permissions needed for active-tab capture, context menus, scripting, and local storage. Network access and additional permissions are out of scope.
@@ -90,3 +126,75 @@ Phase 1 establishes a Chrome Manifest V3 extension foundation for capturing sele
 5. Search by text and tag; edit a note and tags; archive and restore the entry. Reload the dashboard and verify the changes remain.
 6. Open chrome://newtab; a capture must not crash and retained source URL, title, and domain are blank.
 7. Inspect the background service worker console; no network request is made during all steps.
+
+## Phase 2 scope
+
+Phase 2 adds an offline dictionary and pronunciation. The dashboard imports one
+learner-selected JSON dictionary that atomically replaces the active index; lookup
+applies the documented precedence to a saved word or phrase; and definitions render
+as plain text only. Phase 2 added the `tts` permission and nothing else.
+
+An imported dictionary survives restarts and is never replaced by automatic
+default seeding — only an explicitly confirmed restore can replace it. A rejected
+import leaves the previous dictionary usable. Dictionary lookup and pronunciation
+apply to words and phrases, never to sentence entries.
+
+## Phase 2 manual verification
+
+1. Run npm run dev and load the extension. Open the dashboard's Dictionary area; with no import it reports that the default dictionary is unavailable.
+2. Convert a Kaikki extract with the command above, then import the generated JSON. The status shows the source name, attribution, licence, entry count, and activation time.
+3. Import a malformed file (for example a truncated JSON file). The import is rejected with a specific message and the previously active dictionary still works.
+4. Select a saved word that exists in the dictionary and click **Look up dictionary**. Confirm the match label and that Vietnamese meanings appear as plain text.
+5. Select a saved multi-word phrase that has no phrase entry. Confirm component matches are labelled per component.
+6. Import a dictionary whose meaning text contains `<img src=x onerror=alert(1)>`. Confirm it displays as literal text and that no dialog appears.
+7. Click **Play pronunciation** on a word. Confirm speech plays, or that a concise unavailable message appears on a machine with no local English voice.
+8. Select a sentence entry. Confirm it offers no dictionary or pronunciation action.
+9. Reload the dashboard and confirm the imported dictionary is still active.
+10. Inspect the background service worker console; no network request is made during any step.
+
+## Phase 3 scope
+
+> **Status: in progress on this branch.** The FSRS scheduler, cloze validation,
+> queue assembly, statistics derivation, and storage are implemented and tested.
+> Background request routing and the Review and Statistics tabs are still being
+> built. The manual verification below describes the finished behavior.
+
+Phase 3 adds spaced-repetition review. Saved words and phrases become review
+cards, a parked sentence can receive up to ten clozes on contiguous word spans,
+and one mixed queue presents due cards with a configurable daily new-card limit.
+Grading uses Again, Hard, Good, and Easy through the FSRS scheduler in
+`src/lib/srs.ts`, the only module that owns scheduling. A bounded review log of
+the newest 10,000 records feeds the Statistics tab, which reports a trimmed flag
+so a capped log is never presented as a lifetime total.
+
+A cloze stores token index spans rather than text, which is safe because Phase 3
+adds no sentence-text editing. Archiving an entry suspends its cards; restoring
+resumes them. Word cards have no fixed back side — LexiViet cannot guarantee a
+Vietnamese gloss without an imported dictionary, so revealing a word card shows
+your note and source context, with dictionary lookup and pronunciation available
+on demand.
+
+Scheduling runs entirely in the browser. Phase 3 adds no manifest permission and
+makes no network request. Reverse Vietnamese-to-English cards, typed answer
+checking, grade undo, and review notifications are out of scope.
+
+## Phase 3 manual verification
+
+1. Run `npm run dev` and load `.output/chrome-mv3-dev` in `chrome://extensions`.
+2. Capture a word and a sentence, then open the dashboard.
+3. On the Collection tab, select the sentence, click two neighbouring words, and
+   add a cloze. Confirm the blanked preview appears and that adding the same span
+   twice is rejected.
+4. Open the Review tab. Confirm the word and the cloze both appear, that the
+   cloze prompt hides its span behind `[...]`, and that the answer stays hidden
+   until you click **Show answer**.
+5. Grade a card with each of Again, Hard, Good, and Easy. Confirm the queue
+   advances and no error appears.
+6. Open the Statistics tab. Confirm due counts, state counts, a pass rate, and a
+   streak of 1 day. Set the daily new-card limit to 0, reopen the Review tab, and
+   confirm it reports the limit is reached.
+7. Archive a reviewed word on the Collection tab and confirm it leaves the review
+   queue. Restore it and confirm it returns.
+8. Reload the dashboard and confirm cards, clozes, and statistics persist.
+9. Inspect the background service worker console; no network request is made
+   during any step.
