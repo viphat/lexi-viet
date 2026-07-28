@@ -20,6 +20,11 @@
 - Construct the scheduler as `fsrs({ enable_fuzz: false })`. The library default is already `false`, but pinning it explicitly stops a future library default from making LexiViet's tests flaky.
 - All Phase 3 visible strings are English.
 - A rejected request writes nothing to storage.
+- `vitest.config.ts` does not set `test.globals`, so Testing Library's automatic
+  cleanup never registers. Every component test file must therefore carry its own
+  `afterEach(() => { cleanup(); vi.restoreAllMocks(); })`, exactly as
+  `tests/dashboard.test.tsx` already does. Without it, renders accumulate across
+  tests in the same file and queries fail with "multiple elements found".
 - `@testing-library/jest-dom` is **not** installed and must not be added. Use plain DOM assertions in tests, matching the existing 84 tests: `expect(el.textContent).toContain('x')`, `expect(button.disabled).toBe(true)`, `expect(el).toBeTruthy()`. Never `toBeDisabled`, `toBeEnabled`, `toHaveTextContent`, or `toBeInTheDocument`.
 - Before handoff, run `npm run typecheck`, `npm run test:run`, and `npm run build`.
 
@@ -2041,6 +2046,11 @@ const entry: SentenceEntry = {
 
 beforeEach(() => fakeBrowser.reset());
 
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
 describe('ClozeEditor', () => {
   it('sends the selected contiguous token span', async () => {
     chrome.runtime.sendMessage = vi.fn().mockResolvedValue({ ok: true, clozes: [] });
@@ -2358,8 +2368,8 @@ git commit -m "feat: add cloze authoring to the dashboard"
 Create `tests/review-view.test.tsx`:
 
 ```tsx
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { ReviewView } from '../entrypoints/dashboard/ReviewView';
@@ -2405,6 +2415,11 @@ const clozeCard = {
 };
 
 beforeEach(() => fakeBrowser.reset());
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 describe('ReviewView', () => {
   it('reports an empty queue with the next due time', async () => {
@@ -2751,8 +2766,8 @@ git commit -m "feat: add the review session view"
 Create `tests/statistics-view.test.tsx`:
 
 ```tsx
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { StatisticsView } from '../entrypoints/dashboard/StatisticsView';
@@ -2773,6 +2788,11 @@ const stats = (overrides: Partial<ReviewStatistics> = {}): ReviewStatistics => (
 });
 
 beforeEach(() => fakeBrowser.reset());
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 describe('StatisticsView', () => {
   it('reports due load, state counts, pass rate, and streak', async () => {
