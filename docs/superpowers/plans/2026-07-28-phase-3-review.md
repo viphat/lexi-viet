@@ -2567,6 +2567,7 @@ export function ReviewView() {
   const [index, setIndex] = useState(0);
   const [revealed, setRevealed] = useState(false);
   const [error, setError] = useState('');
+  const [grading, setGrading] = useState(false);
 
   useEffect(() => {
     void browser.runtime.sendMessage({ type: 'list-review-queue' })
@@ -2583,8 +2584,9 @@ export function ReviewView() {
   const current = visible[index] ?? null;
 
   const grade = async (value: ReviewGrade) => {
-    if (!current) return;
+    if (!current || grading) return;
 
+    setGrading(true);
     setError('');
     try {
       const result = await browser.runtime.sendMessage({
@@ -2607,6 +2609,8 @@ export function ReviewView() {
       setIndex((value) => value + 1);
     } catch {
       setError('Could not save that grade.');
+    } finally {
+      setGrading(false);
     }
   };
 
@@ -2621,6 +2625,7 @@ export function ReviewView() {
               setFilter(event.target.value as KindFilter);
               setIndex(0);
               setRevealed(false);
+              setError('');
             }}
           >
             <option value="all">All cards</option>
@@ -2661,7 +2666,12 @@ export function ReviewView() {
               )}
               <div className="review-grades">
                 {reviewGrades.map((value) => (
-                  <button key={value} type="button" onClick={() => void grade(value)}>
+                  <button
+                    key={value}
+                    type="button"
+                    onClick={() => void grade(value)}
+                    disabled={grading}
+                  >
                     {gradeLabels[value]}
                   </button>
                 ))}
@@ -2693,6 +2703,10 @@ export function ReviewView() {
   );
 }
 ```
+
+The `grading` guard matters: `grade` is async and closes over `current`, so
+without it a double-click sends two `grade-card` requests for the same card and
+advances the index twice, silently skipping the next due card.
 
 Word cards deliberately have no fixed back side: LexiViet cannot guarantee a Vietnamese gloss without an imported dictionary, so revealing shows the learner's note and source context.
 
