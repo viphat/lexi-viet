@@ -152,7 +152,9 @@ export async function getReviewSettings(): Promise<ReviewSettings> {
     | Partial<ReviewSettings>
     | undefined;
   const limit = stored?.dailyNewLimit;
-  return isValidLimit(limit) ? { dailyNewLimit: limit } : defaultReviewSettings;
+  // A copy, never the shared `defaultReviewSettings` object: a caller that
+  // mutates what it is handed must not corrupt the default for later callers.
+  return isValidLimit(limit) ? { dailyNewLimit: limit } : { ...defaultReviewSettings };
 }
 
 export function saveReviewSettings(dailyNewLimit: number): Promise<ReviewSettingsResult> {
@@ -167,6 +169,13 @@ export function saveReviewSettings(dailyNewLimit: number): Promise<ReviewSetting
   });
 }
 
+// None of the three review writes below — `addCloze`, `removeCloze`, and
+// `gradeEntryCard` — touches `entry.updatedAt`. That is required, not
+// forgotten: the Phase 3 design holds notes, tags, timestamps, and occurrences
+// unchanged by any review operation, so grading a card cannot reorder a
+// recently-edited view. `patchEntry` remains the only writer of `updatedAt`.
+// The consequence to know: adding or deleting a cloze will not surface its
+// sentence in any list that sorts on `updatedAt`.
 export function addCloze(
   entryId: string,
   tokenStart: number,
@@ -254,6 +263,10 @@ export function gradeEntryCard(
     };
     const log = [...(await listReviewLog()), record].slice(-reviewLogLimit);
 
+    // One `set` for both keys, so a rejection — a quota failure with a large
+    // imported dictionary is the realistic one — aborts the whole grade. There
+    // is no state where a card advanced without its log record; the caller sees
+    // the rejection and the learner is told the grade could not be saved.
     await browser.storage.local.set({ [entriesKey]: entries, [reviewLogKey]: log });
     return { ok: true, card: graded };
   });

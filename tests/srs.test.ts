@@ -79,6 +79,8 @@ describe('ensureReviewCard', () => {
   it('recognises a valid card and rejects a malformed one', () => {
     expect(isReviewCard(newCard(now))).toBe(true);
     expect(isReviewCard(null)).toBe(false);
+    expect(isReviewCard([])).toBe(false);
+    expect(isReviewCard([newCard(now)])).toBe(false);
     expect(isReviewCard({ ...newCard(now), reps: Number.NaN })).toBe(false);
   });
 });

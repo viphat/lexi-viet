@@ -1,5 +1,6 @@
 import type { Entry } from '../shared/model';
 import {
+  dueSessionLimit,
   reviewLogLimit,
   type CardStateCounts,
   type DayCount,
@@ -47,7 +48,7 @@ function activeCards(entries: Entry[], now: number): ReviewQueueCard[] {
         createdAt: entry.createdAt,
         text: entry.text,
         note: entry.note,
-        occurrences: entry.occurrences,
+        surrounding: entry.occurrences[0]?.surrounding ?? '',
       });
       continue;
     }
@@ -67,7 +68,7 @@ function activeCards(entries: Entry[], now: number): ReviewQueueCard[] {
         tokenStart: cloze.tokenStart,
         tokenEnd: cloze.tokenEnd,
         note: entry.note,
-        source: entry.source,
+        surrounding: entry.source.surrounding,
       });
     }
   }
@@ -107,11 +108,16 @@ export function buildReviewQueue(input: {
     .map((card) => card.card.due);
 
   return {
-    cards: [...dueCards, ...admitted],
+    // The most overdue cards lead, so a capped batch is still the right work.
+    cards: [...dueCards.slice(0, dueSessionLimit), ...admitted],
     dueCount: dueCards.length,
     newAdmitted: admitted.length,
     newAllowanceRemaining: allowance - admitted.length,
-    nextDue: upcoming.length === 0 ? null : Math.min(...upcoming),
+    // `reduce`, not `Math.min(...upcoming)`, which overflows the call stack
+    // once a collection holds tens of thousands of scheduled cards.
+    nextDue: upcoming.length === 0
+      ? null
+      : upcoming.reduce((soonest, due) => (due < soonest ? due : soonest)),
   };
 }
 

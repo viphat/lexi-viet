@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { browser } from 'wxt/browser';
 import type {
   CardStateCounts,
+  DayCount,
   ReviewSettings,
   ReviewSettingsResult,
   ReviewStatistics,
@@ -24,19 +25,54 @@ function Metric({ label, children }: { label: string; children: React.ReactNode 
   );
 }
 
+function isDayCounts(value: unknown): value is DayCount[] {
+  return Array.isArray(value) && value.every((day) =>
+    typeof day === 'object' && day !== null
+    && typeof (day as DayCount).day === 'number'
+    && typeof (day as DayCount).count === 'number');
+}
+
+function isCardStateCounts(value: unknown): value is CardStateCounts {
+  if (typeof value !== 'object' || value === null) return false;
+  const counts = value as Record<string, unknown>;
+  return stateOrder.every((state) => typeof counts[state] === 'number');
+}
+
+// The predicate has to establish every field the view reads, not just the
+// top-level shape: this is the only barrier between a malformed response and
+// arithmetic on `undefined`.
 function isReviewStatistics(value: unknown): value is ReviewStatistics {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
   const candidate = value as ReviewStatistics;
   const numericKeys: Array<keyof ReviewStatistics> = [
     'dueNow', 'reviewsInWindow', 'streakDays', 'retainedReviews',
   ];
-  return Array.isArray(candidate.forecast)
-    && Array.isArray(candidate.reviewsPerDay)
-    && typeof candidate.words === 'object' && candidate.words !== null
-    && typeof candidate.clozes === 'object' && candidate.clozes !== null
+  return isDayCounts(candidate.forecast)
+    && isDayCounts(candidate.reviewsPerDay)
+    && isCardStateCounts(candidate.words)
+    && isCardStateCounts(candidate.clozes)
     && numericKeys.every((key) => typeof candidate[key] === 'number')
     && typeof candidate.trimmed === 'boolean'
     && (candidate.passRate === null || typeof candidate.passRate === 'number');
+}
+
+function ReviewsPerDay({ days }: { days: DayCount[] }) {
+  const busiest = days.reduce((most, day) => Math.max(most, day.count), 0);
+  return (
+    <ul className="review-days" aria-label="Reviews per day over the last 30 days">
+      {days.map((day) => {
+        const date = new Date(day.day).toLocaleDateString();
+        return (
+          <li key={day.day} aria-label={`${date}: ${day.count}`} title={`${date}: ${day.count}`}>
+            <span
+              className="review-day-bar"
+              style={{ height: busiest === 0 ? 0 : `${(day.count / busiest) * 100}%` }}
+            />
+          </li>
+        );
+      })}
+    </ul>
+  );
 }
 
 function StateCounts({ title, counts }: { title: string; counts: CardStateCounts }) {
@@ -126,6 +162,8 @@ export function StatisticsView() {
               </li>
             ))}
           </ul>
+          <h3>Reviews per day</h3>
+          <ReviewsPerDay days={stats.reviewsPerDay} />
         </>
       )}
       <h3>Review settings</h3>

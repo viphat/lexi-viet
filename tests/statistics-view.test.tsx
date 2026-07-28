@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { StatisticsView } from '../entrypoints/dashboard/StatisticsView';
@@ -124,6 +124,48 @@ describe('StatisticsView', () => {
 
     expect((await screen.findByRole('alert')).textContent)
       .toContain('Could not load study statistics.');
+  });
+
+  it('rejects statistics whose state counts are missing their numeric fields', async () => {
+    chrome.runtime.sendMessage = vi.fn()
+      .mockResolvedValueOnce({ ...stats(), words: {}, clozes: {} })
+      .mockResolvedValueOnce({ dailyNewLimit: 20 });
+    render(<StatisticsView />);
+
+    expect((await screen.findByRole('alert')).textContent)
+      .toContain('Could not load study statistics.');
+    expect(screen.queryByLabelText('Due now')).toBeNull();
+  });
+
+  it('rejects statistics whose day buckets are not day counts', async () => {
+    chrome.runtime.sendMessage = vi.fn()
+      .mockResolvedValueOnce({ ...stats(), reviewsPerDay: [{ day: 1 }] })
+      .mockResolvedValueOnce({ dailyNewLimit: 20 });
+    render(<StatisticsView />);
+
+    expect((await screen.findByRole('alert')).textContent)
+      .toContain('Could not load study statistics.');
+  });
+
+  it('plots one bar per day of the thirty-day review window', async () => {
+    chrome.runtime.sendMessage = vi.fn()
+      .mockResolvedValueOnce(stats({
+        reviewsPerDay: Array.from({ length: 30 }, (_, index) => ({
+          day: Date.UTC(2026, 5, 30) + index * 86_400_000,
+          count: index === 29 ? 4 : 0,
+        })),
+      }))
+      .mockResolvedValueOnce({ dailyNewLimit: 20 });
+    render(<StatisticsView />);
+
+    const chart = await screen.findByLabelText('Reviews per day over the last 30 days');
+    const days = within(chart).getAllByRole('listitem');
+    expect(days).toHaveLength(30);
+
+    const busiest = new Date(Date.UTC(2026, 5, 30) + 29 * 86_400_000).toLocaleDateString();
+    expect(within(chart).getByLabelText(`${busiest}: 4`)).toBeTruthy();
+    expect((days[29].firstElementChild as HTMLElement).style.height).toBe('100%');
+    expect((days[0].firstElementChild as HTMLElement).style.height).toBe('0%');
   });
 
   it('rejects a blank daily new limit without sending an update', async () => {

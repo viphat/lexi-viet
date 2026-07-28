@@ -3,7 +3,7 @@ import { buildReviewQueue, deriveStatistics, localDayStart } from '../src/lib/re
 import { newCard } from '../src/lib/srs';
 import type { SentenceEntry, WordEntry } from '../src/shared/model';
 import type { Cloze, ReviewCard, ReviewLogRecord } from '../src/shared/review';
-import { defaultReviewSettings, reviewLogLimit } from '../src/shared/review';
+import { defaultReviewSettings, dueSessionLimit, reviewLogLimit } from '../src/shared/review';
 
 const now = new Date(2026, 6, 28, 12, 0, 0).getTime();
 const dayMs = 86_400_000;
@@ -144,6 +144,56 @@ describe('buildReviewQueue', () => {
 
     expect(queue.cards).toEqual([]);
     expect(queue.nextDue).toBeNull();
+  });
+
+  it('carries only the values a prompt renders, never a reference into the entry', () => {
+    const occurrence = { ...source, surrounding: 'We take it into account.' };
+    const entries = [
+      word('word-1', 1, { occurrences: [occurrence, { ...source, surrounding: 'second' }] }),
+      sentence('sentence-1', [
+        { id: 'cloze-a', tokenStart: 1, tokenEnd: 2, createdAt: 10, review: newCard(1) },
+      ]),
+    ];
+    const queue = buildReviewQueue({
+      entries, log: [], settings: defaultReviewSettings, now,
+    });
+
+    expect(queue.cards[0]).toMatchObject({ surrounding: 'We take it into account.' });
+    expect(queue.cards[1]).toMatchObject({ surrounding: '' });
+    expect(Object.values(queue.cards[0]).includes(occurrence)).toBe(false);
+    expect(Object.values(queue.cards[1]).includes(source)).toBe(false);
+  });
+
+  it('caps one response at the due-session limit while reporting every due card', () => {
+    const entries = Array.from({ length: dueSessionLimit + 5 }, (_, index) =>
+      word(`due-${index}`, index, { review: reviewCard(now - (index + 1) * 1000) }));
+    const queue = buildReviewQueue({
+      entries, log: [], settings: { dailyNewLimit: 0 }, now,
+    });
+
+    expect(queue.cards).toHaveLength(dueSessionLimit);
+    expect(queue.dueCount).toBe(dueSessionLimit + 5);
+    // The most overdue lead, so the capped batch is still the right work.
+    expect(queue.cards[0].entryId).toBe(`due-${dueSessionLimit + 4}`);
+  });
+
+  it('leaves its inputs untouched', () => {
+    const entries = [
+      word('new-1', 1),
+      word('due-1', 2, { review: reviewCard(now - 1000) }),
+      sentence('sentence-1', [
+        { id: 'cloze-a', tokenStart: 1, tokenEnd: 2, createdAt: 10, review: newCard(1) },
+      ]),
+    ];
+    const log = [logRecord()];
+    const settings = { dailyNewLimit: 5 };
+    const before = structuredClone({ entries, log, settings });
+
+    buildReviewQueue({ entries, log, settings, now });
+    expect({ entries, log, settings }).toEqual(before);
+
+    deriveStatistics({ entries, log, now });
+    expect({ entries, log, settings }).toEqual(before);
   });
 });
 

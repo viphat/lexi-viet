@@ -72,6 +72,12 @@ describe('validateClozeRange', () => {
     expect(validateClozeRange(sentence(existing), 0, 2))
       .toEqual({ ok: false, code: 'CLOZE_LIMIT_REACHED' });
   });
+
+  it('prefers the duplicate diagnosis over the limit when both hold', () => {
+    const existing = Array.from({ length: 10 }, (_, index) => buildCloze(index, index + 1, 10));
+    expect(validateClozeRange(sentence(existing), 2, 3))
+      .toEqual({ ok: false, code: 'CLOZE_DUPLICATE' });
+  });
 });
 
 describe('buildCloze', () => {

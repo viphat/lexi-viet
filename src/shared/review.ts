@@ -1,4 +1,4 @@
-import type { EntryWordActionErrorCode, Occurrence } from './model';
+import type { EntryWordActionErrorCode } from './model';
 
 export type ReviewGrade = 'again' | 'hard' | 'good' | 'easy';
 export type CardState = 'new' | 'learning' | 'review' | 'relearning';
@@ -49,6 +49,23 @@ export const defaultReviewSettings: ReviewSettings = { dailyNewLimit: 20 };
 export const minDailyNewLimit = 0;
 export const maxDailyNewLimit = 500;
 
+/**
+ * How many due cards one queue response carries. New cards are rate-limited by
+ * `dailyNewLimit`; without this the due side is unbounded, so a learner
+ * returning to thousands of overdue cards would serialize all of them into one
+ * runtime message. `ReviewQueue.dueCount` still reports the true total, and the
+ * session refetches when it drains, so the learner works through the backlog in
+ * batches of this size.
+ */
+export const dueSessionLimit = 200;
+
+/**
+ * Queue cards carry only the values their prompt renders — never a reference
+ * into a stored `Entry`. `surrounding` is the capture's source context: the
+ * first occurrence for a word, the sentence's own occurrence for a cloze.
+ * Keeping these as plain values means a queue card cannot be used to write
+ * through to storage, and keeps the message payload small on a large backlog.
+ */
 export interface WordQueueCard {
   cardKind: 'word';
   entryId: string;
@@ -56,7 +73,7 @@ export interface WordQueueCard {
   createdAt: number;
   text: string;
   note: string;
-  occurrences: Occurrence[];
+  surrounding: string;
 }
 
 export interface ClozeQueueCard {
@@ -69,13 +86,14 @@ export interface ClozeQueueCard {
   tokenStart: number;
   tokenEnd: number;
   note: string;
-  source: Occurrence;
+  surrounding: string;
 }
 
 export type ReviewQueueCard = WordQueueCard | ClozeQueueCard;
 
 export interface ReviewQueue {
   cards: ReviewQueueCard[];
+  /** Every due card, including any beyond `dueSessionLimit` that `cards` omits. */
   dueCount: number;
   newAdmitted: number;
   newAllowanceRemaining: number;

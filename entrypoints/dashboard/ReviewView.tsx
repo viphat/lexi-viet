@@ -15,7 +15,7 @@ import {
   type ReviewQueue,
   type ReviewQueueCard,
 } from '../../src/shared/review';
-import { LookupDetail } from './DictionaryPanel';
+import { LookupDetail, type DictionaryFeedback } from './DictionaryPanel';
 
 type KindFilter = 'all' | CardKind;
 
@@ -46,10 +46,19 @@ function ClozePrompt({ card, revealed }: { card: ClozeQueueCard; revealed: boole
   );
 }
 
-type DictionaryFeedback = {
-  kind: 'error' | 'success';
-  message: string;
-};
+// The queue is refetched whenever a session drains, so a malformed response is
+// no longer a mount-only risk. Validate before storing it: the empty view reads
+// the counters directly, and `undefined` there would take the tab down.
+function isReviewQueue(value: unknown): value is ReviewQueue {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const candidate = value as ReviewQueue;
+  const numericKeys: Array<keyof ReviewQueue> = [
+    'dueCount', 'newAdmitted', 'newAllowanceRemaining',
+  ];
+  return Array.isArray(candidate.cards)
+    && numericKeys.every((key) => typeof candidate[key] === 'number')
+    && (candidate.nextDue === null || typeof candidate.nextDue === 'number');
+}
 
 export function ReviewView() {
   const [queue, setQueue] = useState<ReviewQueue | null>(null);
@@ -68,10 +77,24 @@ export function ReviewView() {
     setDictionaryFeedback(null);
   };
 
+  const loadQueue = async () => {
+    try {
+      const result: unknown = await browser.runtime.sendMessage({
+        type: 'list-review-queue',
+      });
+      if (!isReviewQueue(result)) {
+        setError('Could not load the review queue.');
+        return;
+      }
+      setQueue(result);
+      setIndex(0);
+    } catch {
+      setError('Could not load the review queue.');
+    }
+  };
+
   useEffect(() => {
-    void browser.runtime.sendMessage({ type: 'list-review-queue' })
-      .then((result: ReviewQueue) => setQueue(result))
-      .catch(() => setError('Could not load the review queue.'));
+    void loadQueue();
   }, []);
 
   const visible = useMemo(
@@ -106,7 +129,14 @@ export function ReviewView() {
         });
         return;
       }
-      setIndex((value) => value + 1);
+      // Grading the last card drains the session, and every server-derived
+      // number travels with the queue: the due total, both new-card counters,
+      // and `nextDue`. Refetching here keeps the exhausted view honest — the
+      // card you just graded `Again` is due in a minute, and a stale `nextDue`
+      // computed at mount would not know that. It also picks up cards that came
+      // due during a long session, and entries archived on the Collection tab.
+      if (index + 1 >= visible.length) await loadQueue();
+      else setIndex((value) => value + 1);
     } catch {
       setError('Could not save that grade.');
     } finally {
@@ -208,12 +238,10 @@ export function ReviewView() {
           )}
           {revealed ? (
             <>
+              {current.note && <p>{current.note}</p>}
+              {current.surrounding && <blockquote>{current.surrounding}</blockquote>}
               {current.cardKind === 'word' && (
                 <>
-                  {current.note && <p>{current.note}</p>}
-                  {current.occurrences[0]?.surrounding && (
-                    <blockquote>{current.occurrences[0].surrounding}</blockquote>
-                  )}
                   <div className="dictionary-actions">
                     <button type="button" onClick={() => void lookupDictionary()}>Look up dictionary</button>
                     <button type="button" onClick={() => void playPronunciation()}>Play pronunciation</button>
@@ -228,9 +256,6 @@ export function ReviewView() {
                   )}
                   {lookupResult && <LookupDetail result={lookupResult} />}
                 </>
-              )}
-              {current.cardKind === 'cloze' && current.source.surrounding && (
-                <blockquote>{current.source.surrounding}</blockquote>
               )}
               <div className="review-grades">
                 {reviewGrades.map((value) => (

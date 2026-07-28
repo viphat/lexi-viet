@@ -40,6 +40,71 @@ describe('ClozeEditor', () => {
     });
   });
 
+  it('extends the selection leftwards from the token before it', async () => {
+    chrome.runtime.sendMessage = vi.fn().mockResolvedValue({ ok: true, clozes: [] });
+    const user = userEvent.setup();
+    render(<ClozeEditor entry={entry} onClozesChanged={vi.fn()} />);
+
+    await user.click(screen.getByRole('button', { name: 'it' }));
+    await user.click(screen.getByRole('button', { name: 'take' }));
+    await user.click(screen.getByRole('button', { name: 'Add cloze' }));
+
+    expect(chrome.runtime.sendMessage).toHaveBeenCalledWith({
+      type: 'create-cloze', entryId: 'sentence-1', tokenStart: 1, tokenEnd: 3,
+    });
+  });
+
+  it('shrinks the selection from its left edge', async () => {
+    chrome.runtime.sendMessage = vi.fn().mockResolvedValue({ ok: true, clozes: [] });
+    const user = userEvent.setup();
+    render(<ClozeEditor entry={entry} onClozesChanged={vi.fn()} />);
+
+    await user.click(screen.getByRole('button', { name: 'take' }));
+    await user.click(screen.getByRole('button', { name: 'it' }));
+    await user.click(screen.getByRole('button', { name: 'take' }));
+    await user.click(screen.getByRole('button', { name: 'Add cloze' }));
+
+    expect(chrome.runtime.sendMessage).toHaveBeenCalledWith({
+      type: 'create-cloze', entryId: 'sentence-1', tokenStart: 2, tokenEnd: 3,
+    });
+  });
+
+  it('shrinks the selection from its right edge', async () => {
+    chrome.runtime.sendMessage = vi.fn().mockResolvedValue({ ok: true, clozes: [] });
+    const user = userEvent.setup();
+    render(<ClozeEditor entry={entry} onClozesChanged={vi.fn()} />);
+
+    await user.click(screen.getByRole('button', { name: 'take' }));
+    await user.click(screen.getByRole('button', { name: 'it' }));
+    await user.click(screen.getByRole('button', { name: 'it' }));
+    await user.click(screen.getByRole('button', { name: 'Add cloze' }));
+
+    expect(chrome.runtime.sendMessage).toHaveBeenCalledWith({
+      type: 'create-cloze', entryId: 'sentence-1', tokenStart: 1, tokenEnd: 2,
+    });
+  });
+
+  it('restarts the selection at a clicked middle token', async () => {
+    chrome.runtime.sendMessage = vi.fn().mockResolvedValue({ ok: true, clozes: [] });
+    const user = userEvent.setup();
+    render(<ClozeEditor entry={entry} onClozesChanged={vi.fn()} />);
+
+    await user.click(screen.getByRole('button', { name: 'take' }));
+    await user.click(screen.getByRole('button', { name: 'it' }));
+    await user.click(screen.getByRole('button', { name: 'into' }));
+    expect(screen.getByRole('button', { name: 'take' }).getAttribute('aria-pressed'))
+      .toBe('true');
+
+    await user.click(screen.getByRole('button', { name: 'it' }));
+    expect(screen.getByRole('button', { name: 'take' }).getAttribute('aria-pressed'))
+      .toBe('false');
+
+    await user.click(screen.getByRole('button', { name: 'Add cloze' }));
+    expect(chrome.runtime.sendMessage).toHaveBeenCalledWith({
+      type: 'create-cloze', entryId: 'sentence-1', tokenStart: 2, tokenEnd: 3,
+    });
+  });
+
   it('replaces the selection when a non-adjacent token is clicked', async () => {
     chrome.runtime.sendMessage = vi.fn().mockResolvedValue({ ok: true, clozes: [] });
     const user = userEvent.setup();

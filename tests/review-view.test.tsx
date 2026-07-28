@@ -27,7 +27,7 @@ const wordCard = {
   createdAt: 1,
   text: 'take into account',
   note: 'Remember this one.',
-  occurrences: [],
+  surrounding: '',
 };
 
 const wordCard2 = {
@@ -53,9 +53,7 @@ const clozeCard = {
   tokenStart: 1,
   tokenEnd: 3,
   note: '',
-  source: {
-    sourceTitle: '', sourceUrl: '', sourceDomain: '', surrounding: '', capturedAt: 1,
-  },
+  surrounding: '',
 };
 
 beforeEach(() => fakeBrowser.reset());
@@ -86,7 +84,8 @@ describe('ReviewView', () => {
   it('hides the answer until it is revealed, then grades the card', async () => {
     chrome.runtime.sendMessage = vi.fn()
       .mockResolvedValueOnce(queue({ cards: [wordCard], newAdmitted: 1 }))
-      .mockResolvedValueOnce({ ok: true, card: { ...card, state: 'learning' } });
+      .mockResolvedValueOnce({ ok: true, card: { ...card, state: 'learning' } })
+      .mockResolvedValueOnce(queue());
     const user = userEvent.setup();
     render(<ReviewView />);
 
@@ -98,7 +97,7 @@ describe('ReviewView', () => {
     expect(screen.getByText('Remember this one.')).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: 'Good' }));
-    expect(chrome.runtime.sendMessage).toHaveBeenLastCalledWith({
+    expect(chrome.runtime.sendMessage).toHaveBeenCalledWith({
       type: 'grade-card', entryId: 'word-1', grade: 'good',
     });
   });
@@ -106,7 +105,8 @@ describe('ReviewView', () => {
   it('blanks a cloze span and reveals it, sending the cloze id when grading', async () => {
     chrome.runtime.sendMessage = vi.fn()
       .mockResolvedValueOnce(queue({ cards: [clozeCard], newAdmitted: 1 }))
-      .mockResolvedValueOnce({ ok: true, card });
+      .mockResolvedValueOnce({ ok: true, card })
+      .mockResolvedValueOnce(queue());
     const user = userEvent.setup();
     render(<ReviewView />);
 
@@ -116,9 +116,29 @@ describe('ReviewView', () => {
     expect(screen.getByText('take it')).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: 'Again' }));
-    expect(chrome.runtime.sendMessage).toHaveBeenLastCalledWith({
+    expect(chrome.runtime.sendMessage).toHaveBeenCalledWith({
       type: 'grade-card', entryId: 'sentence-1', clozeId: 'cloze-1', grade: 'again',
     });
+  });
+
+  it('shows the sentence note and source context on a revealed cloze card', async () => {
+    chrome.runtime.sendMessage = vi.fn().mockResolvedValueOnce(queue({
+      cards: [{
+        ...clozeCard,
+        note: 'A formal register.',
+        surrounding: 'We take it into account every time.',
+      }],
+      newAdmitted: 1,
+    }));
+    const user = userEvent.setup();
+    render(<ReviewView />);
+
+    await screen.findByText('We [...] into account.');
+    expect(screen.queryByText('A formal register.')).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Show answer' }));
+    expect(screen.getByText('A formal register.')).toBeTruthy();
+    expect(screen.getByText('We take it into account every time.')).toBeTruthy();
   });
 
   it('filters the queue to one card kind without issuing a request', async () => {
@@ -227,6 +247,55 @@ describe('ReviewView', () => {
     expect(screen.queryByRole('button', { name: 'Play pronunciation' })).toBeNull();
   });
 
+  it('refetches the queue when grading the last card drains the session', async () => {
+    const soon = Date.UTC(2026, 6, 29, 8, 0, 0);
+    chrome.runtime.sendMessage = vi.fn()
+      .mockResolvedValueOnce(queue({ cards: [wordCard], dueCount: 1, newAdmitted: 1 }))
+      .mockResolvedValueOnce({ ok: true, card: { ...card, state: 'learning' } })
+      .mockResolvedValueOnce(queue({ dueCount: 0, newAdmitted: 0, nextDue: soon }));
+    const user = userEvent.setup();
+    render(<ReviewView />);
+
+    await screen.findByText('take into account');
+    await user.click(screen.getByRole('button', { name: 'Show answer' }));
+    await user.click(screen.getByRole('button', { name: 'Again' }));
+
+    // The card just graded `Again` comes due in about a minute. Its due time is
+    // only knowable from a queue built after the grade landed.
+    expect(await screen.findByText('Nothing is due right now.')).toBeTruthy();
+    expect(screen.getByText(new Date(soon).toLocaleString())).toBeTruthy();
+    expect(
+      (chrome.runtime.sendMessage as ReturnType<typeof vi.fn>).mock.calls
+        .filter(([message]) => (message as { type: string }).type === 'list-review-queue'),
+    ).toHaveLength(2);
+  });
+
+  it('keeps serving cards without refetching until the last one is graded', async () => {
+    chrome.runtime.sendMessage = vi.fn()
+      .mockResolvedValueOnce(queue({ cards: [wordCard, wordCard2], newAdmitted: 2 }))
+      .mockResolvedValueOnce({ ok: true, card: { ...card, state: 'learning' } });
+    const user = userEvent.setup();
+    render(<ReviewView />);
+
+    await screen.findByText('take into account');
+    await user.click(screen.getByRole('button', { name: 'Show answer' }));
+    await user.click(screen.getByRole('button', { name: 'Good' }));
+
+    expect(await screen.findByText('bear in mind')).toBeTruthy();
+    expect(
+      (chrome.runtime.sendMessage as ReturnType<typeof vi.fn>).mock.calls
+        .filter(([message]) => (message as { type: string }).type === 'list-review-queue'),
+    ).toHaveLength(1);
+  });
+
+  it('reports a malformed queue response instead of crashing the tab', async () => {
+    chrome.runtime.sendMessage = vi.fn().mockResolvedValue({ cards: [] });
+    render(<ReviewView />);
+
+    expect((await screen.findByRole('alert')).textContent)
+      .toContain('Could not load the review queue.');
+  });
+
   it('prevents a double submit while a grade request is in flight', async () => {
     let resolveGrade: (value: unknown) => void = () => {};
     const deferred = new Promise((resolve) => {
@@ -234,7 +303,8 @@ describe('ReviewView', () => {
     });
     chrome.runtime.sendMessage = vi.fn()
       .mockResolvedValueOnce(queue({ cards: [wordCard], newAdmitted: 1 }))
-      .mockImplementationOnce(() => deferred);
+      .mockImplementationOnce(() => deferred)
+      .mockResolvedValueOnce(queue());
     const user = userEvent.setup();
     render(<ReviewView />);
 

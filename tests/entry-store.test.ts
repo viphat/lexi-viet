@@ -16,7 +16,7 @@ import {
   restoreDefaultDictionary,
   saveReviewSettings,
 } from '../src/lib/entry-store';
-import { reviewLogLimit } from '../src/shared/review';
+import { defaultReviewSettings, reviewLogLimit } from '../src/shared/review';
 import type { SentenceEntry, WordEntry } from '../src/shared/model';
 
 const validImportText = JSON.stringify({
@@ -216,6 +216,7 @@ describe('grading storage', () => {
       entries.push(word('word-1'));
       entries.push(sentenceEntry('sentence-1'));
     });
+    const set = vi.spyOn(chrome.storage.local, 'set');
 
     await expect(gradeEntryCard('word-1', 'cloze-x', 'good'))
       .resolves.toEqual({ ok: false, code: 'ENTRY_NOT_SENTENCE' });
@@ -225,7 +226,20 @@ describe('grading storage', () => {
       .resolves.toEqual({ ok: false, code: 'CLOZE_NOT_FOUND' });
     await expect(gradeEntryCard('missing', undefined, 'good'))
       .resolves.toEqual({ ok: false, code: 'ENTRY_NOT_FOUND' });
+    // Not just an empty log: a rejected grade must not write `entries` either.
+    expect(set).not.toHaveBeenCalled();
     expect(await listReviewLog()).toEqual([]);
+    set.mockRestore();
+  });
+
+  it('does not write storage when a cloze removal is rejected', async () => {
+    await mutateEntries((entries) => entries.push(sentenceEntry('sentence-1')));
+    const set = vi.spyOn(chrome.storage.local, 'set');
+
+    await expect(removeCloze('sentence-1', 'gone'))
+      .resolves.toEqual({ ok: false, code: 'CLOZE_NOT_FOUND' });
+    expect(set).not.toHaveBeenCalled();
+    set.mockRestore();
   });
 
   it('trims the oldest records once the log cap is reached', async () => {
@@ -283,6 +297,14 @@ describe('review settings storage', () => {
   it('falls back to the default when the stored record is malformed', async () => {
     await chrome.storage.local.set({ reviewSettings: { dailyNewLimit: 'lots' } });
     await expect(getReviewSettings()).resolves.toEqual({ dailyNewLimit: 20 });
+  });
+
+  it('hands out a copy of the default so one caller cannot corrupt it', async () => {
+    const first = await getReviewSettings();
+    first.dailyNewLimit = 500;
+
+    await expect(getReviewSettings()).resolves.toEqual({ dailyNewLimit: 20 });
+    expect(defaultReviewSettings).toEqual({ dailyNewLimit: 20 });
   });
 
   it('treats a malformed review log as empty', async () => {

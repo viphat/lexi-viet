@@ -41,6 +41,18 @@ These are not style preferences. Breaking one is a defect.
 - **Source English is never rewritten.** `entry.text` is immutable. Phase 3 adds
   no sentence-text editing, and that invariant is precisely what makes storing
   clozes as token index spans safe — indices cannot drift.
+- **Nothing hands out a reference to data it owns.** Queue cards carry plain
+  values, never a reference into a stored `Entry` — that is why a word card has
+  one `surrounding` string rather than its occurrence list. `getReviewSettings`
+  returns a copy of `defaultReviewSettings`, never the shared object. A caller
+  that mutates what it was given must not be able to corrupt anything upstream.
+- **`patchEntry` is the only writer of `entry.updatedAt`.** No review write —
+  `addCloze`, `removeCloze`, `gradeEntryCard` — touches it. Required by the
+  Phase 3 design: grading a card must not reorder a recently-edited view.
+- **Cross-boundary payloads get a type guard, not a cast.** A response from
+  `browser.runtime.sendMessage` is untrusted input. `isReviewQueue` and
+  `isReviewStatistics` must establish every field their view reads, because the
+  alternative is arithmetic on `undefined` in a component with no error boundary.
 - **No network code anywhere.** No `fetch`, no XHR, no host permissions, no
   remote dictionary or speech service. Dictionary files and TTS are local only.
 
@@ -72,6 +84,13 @@ Markdown renderer, linkification, or URL navigation for imported strings.
   what fits comfortably in context, split it by responsibility rather than layer.
 - Runtime dependencies are deliberately minimal: `react`, `react-dom`, `ts-fsrs`.
   Adding another needs a reason recorded in the phase design.
+- `tsconfig.json` excludes `tests`, so `npm run typecheck` does not check test
+  files and Vitest does not type-check either. A stale test fixture fails at
+  runtime or, worse, silently stops asserting anything. Update fixtures by hand
+  when a type changes; do not rely on the compiler to find them.
+- Scale limits and deliberate-looking omissions belong in the phase design's
+  "Recorded decisions and limits" section. If you find yourself explaining in a
+  review why something is intentional, write it down there instead.
 
 ## Licensing gate
 

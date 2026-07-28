@@ -3,9 +3,17 @@ import { browser } from 'wxt/browser';
 import { blankedSentence, clozeAnswer } from '../../src/lib/cloze';
 import { tokenizeSentence } from '../../src/lib/tokenize';
 import type { SentenceEntry } from '../../src/shared/model';
-import type { Cloze, ClozeErrorCode, ClozeMutationResult } from '../../src/shared/review';
+import type {
+  Cloze,
+  ClozeErrorCode,
+  ClozeMutationResult,
+  ReviewRuntimeRequest,
+} from '../../src/shared/review';
 
 type Selection = { start: number; end: number };
+
+/** The two requests that resolve to a `ClozeMutationResult`. */
+type ClozeRequest = Extract<ReviewRuntimeRequest, { type: 'create-cloze' | 'delete-cloze' }>;
 
 function clozeErrorMessage(code: ClozeErrorCode): string {
   switch (code) {
@@ -51,7 +59,7 @@ export function ClozeEditor({
   const clozes = entry.clozes ?? [];
 
   const send = async (
-    request: Record<string, unknown>,
+    request: ClozeRequest,
     success: string,
     onDone: () => void,
   ) => {

@@ -77,7 +77,7 @@ export function newCard(now: number): ReviewCard {
 }
 
 export function isReviewCard(value: unknown): value is ReviewCard {
-  if (typeof value !== 'object' || value === null) return false;
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
 
   const card = value as Record<string, unknown>;
   if (typeof card.state !== 'string' || !(card.state in libraryStates)) return false;

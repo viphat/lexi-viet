@@ -39,6 +39,10 @@ export function validateClozeRange(
   if (tokenStart === 0 && tokenEnd === tokenCount) {
     return { ok: false, code: 'CLOZE_COVERS_SENTENCE' };
   }
+  // Precedence is deliberate: when a full sentence is also handed a span it
+  // already has, `CLOZE_DUPLICATE` wins over `CLOZE_LIMIT_REACHED`. Both are
+  // true, and duplicate is the more specific diagnosis — it tells the learner
+  // the exact blank already exists rather than sending them to prune clozes.
   if (existing.some((cloze) =>
     cloze.tokenStart === tokenStart && cloze.tokenEnd === tokenEnd,
   )) {

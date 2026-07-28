@@ -226,9 +226,16 @@ identifier. A word card's creation timestamp and identifier are its entry's
 The response carries the ordered cards and the counts needed by the view: cards
 due now, new cards admitted to this queue, and new cards still available today.
 Each queue card carries its `entryId`, optional `clozeId`, `cardKind`, its
-`ReviewCard`, and the data its prompt needs. A word card carries the entry text,
-note, and source occurrences. A cloze card carries the sentence tokens, the
-blanked span, and the sentence's source occurrence.
+`ReviewCard`, and the data its prompt needs — as plain values, never as a
+reference into the stored `Entry`. A word card carries the entry text, note, and
+the `surrounding` context of its first occurrence. A cloze card carries the
+sentence tokens, the blanked span, the sentence note, and the sentence's own
+`surrounding` context.
+
+New cards are rate-limited by `dailyNewLimit`; the due side is bounded by
+`dueSessionLimit`, at 200 cards per response. `dueCount` still reports every due
+card, so a learner with a large backlog sees the true total and works through it
+in batches as each session drains.
 
 The card-kind filter (`all`, `words`, or `clozes`) is applied by the view to the
 returned queue, so changing it is instant and issues no request.
@@ -262,7 +269,14 @@ updated card and its next due time.
 Session position, reveal state, and filter selection live in component state
 only. Reloading the dashboard restarts the session; no partial session is
 persisted. When the queue is exhausted or empty, the view reports the next due
-time and how many new cards remain available today. If a grade fails because the
+time and how many new cards remain available today. Because every one of those
+numbers is derived at the moment the queue is built, grading the last card
+refetches the queue rather than advancing past it: a card just graded `Again` is
+due within a minute, and a `nextDue` computed at mount cannot know that. The
+refetch also admits cards that came due during a long session and drops entries
+archived elsewhere in the dashboard. A malformed queue response is reported and
+discarded rather than stored, since the exhausted view reads its counters
+directly. If a grade fails because the
 entry or cloze was removed in another surface, the card is dropped from the
 session and recoverable feedback is shown.
 
@@ -274,8 +288,9 @@ entries, the log, and `now`. No aggregate is stored.
 - Cards due now, and a seven-day forecast bucketed by local day.
 - Cards by state (`new`, `learning`, `review`, `relearning`), split into word
   and cloze counts.
-- Reviews per local day over the last thirty days, and the pass rate over that
-  window, where a pass is any grade other than `again`.
+- Reviews per local day over the last thirty days, rendered as a bar per day,
+  and the pass rate over that window, where a pass is any grade other than
+  `again`.
 - The current streak: the number of consecutive local days, counting back from
   today, on which at least one review was recorded. The streak is zero when no
   review was recorded today.
@@ -351,3 +366,49 @@ distribution, recent history, and streak without stored aggregates; archiving
 suspends and restoring resumes a card; every failure path is recoverable and
 leaves stored data intact; and `npm run typecheck`, `npm run test:run`, and
 `npm run build` pass.
+
+## Recorded decisions and limits
+
+Each item below is a deliberate choice that a reader could otherwise mistake for
+an oversight. They were surfaced by the Phase 3 review and are recorded here so
+the next contributor does not have to rediscover them.
+
+**No review write touches `entry.updatedAt`.** The constraints hold notes, tags,
+timestamps, and occurrences unchanged by any Phase 3 operation, so `addCloze`,
+`removeCloze`, and `gradeEntryCard` all leave `updatedAt` alone and `patchEntry`
+remains its only writer. Grading a card must not reorder a recently-edited view.
+The consequence to know: adding or deleting a cloze will not surface its
+sentence in any list that sorts on `updatedAt`.
+
+**The two derived-read requests read outside the mutation queue.**
+`list-review-queue` and `review-stats` read entries, the log, and settings
+without entering the entry store's `enqueue` tail, so a grade landing mid-read
+can pair pre-grade entries with a post-grade log. `Promise.all` narrows the
+window and the outcome is bounded: both requests are read-only and re-issued on
+every call, so the worst case is briefly showing a just-graded card as still new.
+It cannot corrupt the daily new-card allowance, because a second grade re-reads
+storage inside the queue and logs the state it actually finds. This is not a
+correctness defect and does not need a serialized read path.
+
+**`CLOZE_DUPLICATE` outranks `CLOZE_LIMIT_REACHED`.** When a sentence is at its
+ten-cloze cap and the requested span duplicates an existing one, both conditions
+are true. Duplicate wins because it is the more specific diagnosis: it tells the
+learner the exact blank already exists rather than sending them to prune clozes.
+
+**The review log shares a storage quota with the imported dictionary.** The log
+caps at 10,000 records of roughly 170 bytes, about 1.7 MB, in a
+`chrome.storage.local` quota that an imported dictionary can dominate. The
+extension does not request `unlimitedStorage`. The failure mode is atomic:
+`gradeEntryCard` writes `entries` and `reviewLog` in one `set`, so a quota
+rejection aborts the whole grade and surfaces as "Could not save that grade."
+There is no state where a card advanced without its log record. A learner who
+hits this frees space by importing a smaller dictionary.
+
+**Queue cards are value snapshots.** Every field on a queue card is a plain
+value, so a card cannot be used to write through to a stored entry, and the
+message payload stays small on a large backlog. This is why a word card carries
+one `surrounding` string rather than its full occurrence list.
+
+**`getReviewSettings` returns a copy.** The fallback hands back a copy of
+`defaultReviewSettings`, never the shared object, so a caller that mutates what
+it is given cannot corrupt the default for later callers.

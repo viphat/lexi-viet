@@ -167,7 +167,24 @@ adds no sentence-text editing. Archiving an entry suspends its cards; restoring
 resumes them. Word cards have no fixed back side — LexiViet cannot guarantee a
 Vietnamese gloss without an imported dictionary, so revealing a word card shows
 your note and source context, with dictionary lookup and pronunciation available
-on demand.
+on demand. Revealing a cloze card shows the sentence's note and source context.
+
+Grading the last card in a session refetches the queue, so the counts and the
+next due time you see are always computed after your most recent grade — a card
+you graded **Again** is due in about a minute, and the exhausted view says so.
+
+### Review limits and storage
+
+New cards enter at your daily new-card limit. The due side is served 200 cards at
+a time; the due total always reports every card that is due, and the next batch
+arrives when the current session drains. This keeps one queue response small if
+you return to a large backlog.
+
+The review log keeps its newest 10,000 records, roughly 1.7 MB, in the same
+`chrome.storage.local` quota as your imported dictionary. A grade writes the card
+and its log record together, so if the quota is exhausted the grade is rejected
+whole and reported as **Could not save that grade** — no card is ever advanced
+without its log record. Importing a smaller dictionary frees space.
 
 Scheduling runs entirely in the browser. Phase 3 adds no manifest permission and
 makes no network request. Reverse Vietnamese-to-English cards, typed answer
@@ -188,13 +205,16 @@ checking, grade undo, and review notifications are out of scope.
    one sitting is not possible with only two cards, since a graded card's next
    due time can be minutes to days out — revisit the tab as cards come due to
    exercise the remaining grades.
-6. Open the Statistics tab. Confirm due counts, state counts, a pass rate, and a
-   streak of 1 day. Set the daily new-card limit to 0, reopen the Review tab, and
-   confirm it reports the limit is reached.
-7. Archive a reviewed word on the Collection tab and confirm it leaves the review
-   queue. Restore it and confirm it is no longer suspended; since `ReviewView`
-   only fetches the queue on mount, re-enter the Review tab once the card is
-   due again to see it reappear.
-8. Reload the dashboard and confirm cards, clozes, and statistics persist.
-9. Inspect the background service worker console; no network request is made
-   during any step.
+6. Grade your last card **Again**. Confirm the exhausted view reports a next due
+   time about one minute out rather than omitting it — this is the refetch that
+   fires when a session drains.
+7. Open the Statistics tab. Confirm due counts, state counts, a pass rate, a
+   streak of 1 day, and one bar per day across the thirty-day review chart. Set
+   the daily new-card limit to 0, reopen the Review tab, and confirm it reports
+   the limit is reached.
+8. Archive a reviewed word on the Collection tab and confirm it leaves the review
+   queue. Restore it and confirm it is no longer suspended; re-enter the Review
+   tab once the card is due again to see it reappear.
+9. Reload the dashboard and confirm cards, clozes, and statistics persist.
+10. Inspect the background service worker console; no network request is made
+    during any step.
