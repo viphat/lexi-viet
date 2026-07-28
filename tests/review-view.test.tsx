@@ -29,6 +29,12 @@ const wordCard = {
   occurrences: [],
 };
 
+const wordCard2 = {
+  ...wordCard,
+  entryId: 'word-2',
+  text: 'bear in mind',
+};
+
 const clozeCard = {
   cardKind: 'cloze' as const,
   entryId: 'sentence-1',
@@ -135,5 +141,22 @@ describe('ReviewView', () => {
     expect((await screen.findByRole('alert')).textContent)
       .toContain('That card is no longer available.');
     expect(screen.queryByText('take into account')).toBeNull();
+  });
+
+  it('slides the next card into place when grading the current one fails', async () => {
+    chrome.runtime.sendMessage = vi.fn()
+      .mockResolvedValueOnce(queue({ cards: [wordCard, wordCard2], newAdmitted: 2 }))
+      .mockResolvedValueOnce({ ok: false, code: 'ENTRY_NOT_FOUND' });
+    const user = userEvent.setup();
+    render(<ReviewView />);
+
+    await screen.findByText('take into account');
+    await user.click(screen.getByRole('button', { name: 'Show answer' }));
+    await user.click(screen.getByRole('button', { name: 'Good' }));
+
+    expect((await screen.findByRole('alert')).textContent)
+      .toContain('That card is no longer available.');
+    expect(screen.queryByText('take into account')).toBeNull();
+    expect(screen.getByText('bear in mind')).toBeTruthy();
   });
 });

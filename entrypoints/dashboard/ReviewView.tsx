@@ -46,6 +46,7 @@ export function ReviewView() {
   const [index, setIndex] = useState(0);
   const [revealed, setRevealed] = useState(false);
   const [error, setError] = useState('');
+  const [grading, setGrading] = useState(false);
 
   useEffect(() => {
     void browser.runtime.sendMessage({ type: 'list-review-queue' })
@@ -62,8 +63,9 @@ export function ReviewView() {
   const current = visible[index] ?? null;
 
   const grade = async (value: ReviewGrade) => {
-    if (!current) return;
+    if (!current || grading) return;
 
+    setGrading(true);
     setError('');
     try {
       const result = await browser.runtime.sendMessage({
@@ -86,6 +88,8 @@ export function ReviewView() {
       setIndex((value) => value + 1);
     } catch {
       setError('Could not save that grade.');
+    } finally {
+      setGrading(false);
     }
   };
 
@@ -100,6 +104,7 @@ export function ReviewView() {
               setFilter(event.target.value as KindFilter);
               setIndex(0);
               setRevealed(false);
+              setError('');
             }}
           >
             <option value="all">All cards</option>
@@ -140,7 +145,7 @@ export function ReviewView() {
               )}
               <div className="review-grades">
                 {reviewGrades.map((value) => (
-                  <button key={value} type="button" onClick={() => void grade(value)}>
+                  <button key={value} type="button" onClick={() => void grade(value)} disabled={grading}>
                     {gradeLabels[value]}
                   </button>
                 ))}
