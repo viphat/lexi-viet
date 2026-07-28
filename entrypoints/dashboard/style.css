@@ -45,3 +45,138 @@ blockquote { margin: .25rem 0; color: #3d4a60; }
 .error { color: #a61b1b; font-weight: 600; }
 .success { color: #176133; font-weight: 600; }
 @media (max-width: 720px) { .dashboard-shell { padding: 1rem; } .filters, .dashboard-content, .dictionary-manager { grid-template-columns: 1fr; } }
+.dashboard-tabs {
+  display: flex;
+  gap: 0.5rem;
+  margin: 0 0 1rem;
+  border-bottom: 1px solid #d0d7de;
+}
+
+.dashboard-tabs button {
+  background: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+  cursor: pointer;
+  padding: 0.5rem 0.75rem;
+}
+
+.dashboard-tabs button.selected {
+  border-bottom-color: #0969da;
+  font-weight: 600;
+}
+
+.cloze-tokens {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin: 0.5rem 0;
+}
+
+.cloze-tokens button {
+  background: #f6f8fa;
+  border: 1px solid #d0d7de;
+  border-radius: 4px;
+  cursor: pointer;
+  padding: 0.15rem 0.4rem;
+}
+
+.cloze-tokens button.selected {
+  background: #0969da;
+  border-color: #0969da;
+  color: #ffffff;
+}
+
+.cloze-list {
+  list-style: none;
+  padding: 0;
+}
+
+.cloze-answer {
+  color: #57606a;
+  font-size: 0.9rem;
+}
+
+.review-controls {
+  align-items: baseline;
+  display: flex;
+  gap: 1rem;
+  justify-content: space-between;
+}
+
+.review-counts {
+  color: #57606a;
+  font-size: 0.9rem;
+}
+
+.review-card {
+  border: 1px solid #d0d7de;
+  border-radius: 6px;
+  padding: 1rem;
+}
+
+.review-card-kind {
+  color: #57606a;
+  font-size: 0.8rem;
+  text-transform: uppercase;
+}
+
+.review-prompt {
+  font-size: 1.3rem;
+  line-height: 1.5;
+}
+
+.review-grades {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.metrics,
+.state-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin: 0 0 1rem;
+}
+
+.metrics dt,
+.state-counts dt {
+  color: #57606a;
+  font-size: 0.8rem;
+}
+
+.metrics dd,
+.state-counts dd {
+  font-size: 1.4rem;
+  margin: 0;
+}
+
+.day-counts {
+  list-style: none;
+  padding: 0;
+}
+
+.review-days {
+  align-items: flex-end;
+  display: flex;
+  gap: 2px;
+  height: 60px;
+  list-style: none;
+  margin: 0 0 1rem;
+  padding: 0;
+}
+
+.review-days li {
+  background: #f6f8fa;
+  display: flex;
+  align-items: flex-end;
+  flex: 1;
+  height: 100%;
+  min-width: 4px;
+}
+
+.review-day-bar {
+  background: #0969da;
+  display: block;
+  min-height: 1px;
+  width: 100%;
+}

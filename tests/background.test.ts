@@ -168,4 +168,97 @@ describe('handleRequest', () => {
       extensionId: 'local-engine',
     });
   });
+
+  it('returns an empty queue with no entries', async () => {
+    await expect(handleRequest({ type: 'list-review-queue' })).resolves.toMatchObject({
+      cards: [], dueCount: 0, newAdmitted: 0, nextDue: null,
+    });
+  });
+
+  it('queues a captured word as a new card and grades it', async () => {
+    await mutateEntries((entries) => entries.push({
+      kind: 'word', id: 'word-1', text: 'account', normalized: 'account',
+      note: '', tags: [], occurrences: [], createdAt: 1, updatedAt: 1, status: 'inbox',
+    }));
+
+    const queue = await handleRequest({ type: 'list-review-queue' }) as {
+      cards: Array<{ entryId: string; cardKind: string }>;
+    };
+    expect(queue.cards).toMatchObject([{ entryId: 'word-1', cardKind: 'word' }]);
+
+    await expect(handleRequest({ type: 'grade-card', entryId: 'word-1', grade: 'good' }))
+      .resolves.toMatchObject({ ok: true, card: { state: 'learning' } });
+  });
+
+  it('creates, queues, grades, and deletes a sentence cloze', async () => {
+    await mutateEntries((entries) => entries.push({
+      kind: 'sentence', id: 'sentence-1', text: 'We take it into account.',
+      note: '', tags: [],
+      source: {
+        sourceTitle: '', sourceUrl: '', sourceDomain: '', surrounding: '', capturedAt: 1,
+      },
+      createdAt: 1, updatedAt: 1, status: 'inbox',
+    }));
+
+    const created = await handleRequest({
+      type: 'create-cloze', entryId: 'sentence-1', tokenStart: 1, tokenEnd: 2,
+    }) as { ok: true; clozes: Array<{ id: string }> };
+    expect(created.ok).toBe(true);
+    const clozeId = created.clozes[0].id;
+
+    const queue = await handleRequest({ type: 'list-review-queue' }) as {
+      cards: Array<{ cardKind: string; clozeId?: string; tokens: string[] }>;
+    };
+    expect(queue.cards[0]).toMatchObject({ cardKind: 'cloze', clozeId });
+    expect(queue.cards[0].tokens).toEqual(['We', 'take', 'it', 'into', 'account.']);
+
+    await expect(handleRequest({
+      type: 'grade-card', entryId: 'sentence-1', clozeId, grade: 'easy',
+    })).resolves.toMatchObject({ ok: true });
+
+    await expect(handleRequest({ type: 'delete-cloze', entryId: 'sentence-1', clozeId }))
+      .resolves.toEqual({ ok: true, clozes: [] });
+  });
+
+  it('rejects a cloze on a word entry and an invalid cloze range', async () => {
+    await mutateEntries((entries) => entries.push({
+      kind: 'word', id: 'word-1', text: 'account', normalized: 'account',
+      note: '', tags: [], occurrences: [], createdAt: 1, updatedAt: 1, status: 'inbox',
+    }));
+
+    await expect(handleRequest({
+      type: 'create-cloze', entryId: 'word-1', tokenStart: 0, tokenEnd: 1,
+    })).resolves.toEqual({ ok: false, code: 'ENTRY_NOT_SENTENCE' });
+    await expect(handleRequest({
+      type: 'create-cloze', entryId: 'missing', tokenStart: 0, tokenEnd: 1,
+    })).resolves.toEqual({ ok: false, code: 'ENTRY_NOT_FOUND' });
+  });
+
+  it('rejects grading a sentence as a word card', async () => {
+    await mutateEntries((entries) => entries.push({
+      kind: 'sentence', id: 'sentence-1', text: 'We take it into account.',
+      note: '', tags: [],
+      source: {
+        sourceTitle: '', sourceUrl: '', sourceDomain: '', surrounding: '', capturedAt: 1,
+      },
+      createdAt: 1, updatedAt: 1, status: 'inbox',
+    }));
+
+    await expect(handleRequest({ type: 'grade-card', entryId: 'sentence-1', grade: 'good' }))
+      .resolves.toEqual({ ok: false, code: 'ENTRY_NOT_WORD' });
+  });
+
+  it('reports statistics and round-trips the daily new limit', async () => {
+    await expect(handleRequest({ type: 'review-stats' })).resolves.toMatchObject({
+      dueNow: 0, streakDays: 0, passRate: null, trimmed: false,
+    });
+    await expect(handleRequest({ type: 'review-settings' }))
+      .resolves.toEqual({ dailyNewLimit: 20 });
+    await expect(handleRequest({ type: 'update-review-settings', dailyNewLimit: 7 }))
+      .resolves.toEqual({ ok: true, settings: { dailyNewLimit: 7 } });
+    await expect(handleRequest({ type: 'review-settings' }))
+      .resolves.toEqual({ dailyNewLimit: 7 });
+    await expect(handleRequest({ type: 'update-review-settings', dailyNewLimit: 900 }))
+      .resolves.toEqual({ ok: false, code: 'INVALID_SETTING' });
+  });
 });

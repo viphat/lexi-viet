@@ -3,16 +3,23 @@ import { readActiveSelection } from '../src/lib/active-selection';
 import { captureEntry } from '../src/lib/capture-service';
 import { lookupDictionary } from '../src/lib/dictionary';
 import {
+  addCloze,
   ensureDefaultDictionary,
   getEntry,
   getActiveDictionary,
   getDictionaryStatus,
+  getReviewSettings,
+  gradeEntryCard,
   importDictionary,
   listEntries,
+  listReviewLog,
   patchEntry,
+  removeCloze,
   restoreDefaultDictionary,
+  saveReviewSettings,
 } from '../src/lib/entry-store';
 import { playPronunciation } from '../src/lib/pronunciation';
+import { buildReviewQueue, deriveStatistics } from '../src/lib/review-queue';
 import type { LexiVietRequest } from '../src/shared/model';
 
 async function getWordEntry(entryId: string) {
@@ -63,6 +70,33 @@ export async function handleRequest(
       if (!entryResult.ok) return entryResult;
       return playPronunciation(entryResult.entry.text);
     }
+    // The two derived-read paths below read outside the entry store's mutation
+    // queue, so a grade landing mid-read can pair pre-grade entries with a
+    // post-grade log. `Promise.all` narrows that window, and the outcome is
+    // bounded anyway: both requests are read-only and re-issued on every call,
+    // so the worst case is briefly showing a just-graded card as still new. It
+    // cannot corrupt the daily allowance, because a second grade re-reads
+    // storage inside the queue and logs the state it actually finds.
+    case 'list-review-queue': {
+      const [entries, log, settings] = await Promise.all([
+        listEntries(), listReviewLog(), getReviewSettings(),
+      ]);
+      return buildReviewQueue({ entries, log, settings, now: Date.now() });
+    }
+    case 'grade-card':
+      return gradeEntryCard(request.entryId, request.clozeId, request.grade);
+    case 'create-cloze':
+      return addCloze(request.entryId, request.tokenStart, request.tokenEnd);
+    case 'delete-cloze':
+      return removeCloze(request.entryId, request.clozeId);
+    case 'review-stats': {
+      const [entries, log] = await Promise.all([listEntries(), listReviewLog()]);
+      return deriveStatistics({ entries, log, now: Date.now() });
+    }
+    case 'review-settings':
+      return getReviewSettings();
+    case 'update-review-settings':
+      return saveReviewSettings(request.dailyNewLimit);
   }
 }
 
