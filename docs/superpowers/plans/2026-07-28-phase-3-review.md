@@ -2909,6 +2909,22 @@ const stateLabels: Record<keyof CardStateCounts, string> = {
   relearning: 'relearning',
 };
 
+function isReviewStatistics(value: unknown): value is ReviewStatistics {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+
+  const candidate = value as ReviewStatistics;
+  const numericKeys: Array<keyof ReviewStatistics> = [
+    'dueNow', 'reviewsInWindow', 'streakDays', 'retainedReviews',
+  ];
+  return Array.isArray(candidate.forecast)
+    && Array.isArray(candidate.reviewsPerDay)
+    && typeof candidate.words === 'object' && candidate.words !== null
+    && typeof candidate.clozes === 'object' && candidate.clozes !== null
+    && numericKeys.every((key) => typeof candidate[key] === 'number')
+    && typeof candidate.trimmed === 'boolean'
+    && (candidate.passRate === null || typeof candidate.passRate === 'number');
+}
+
 function Metric({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="metric">
@@ -2939,7 +2955,10 @@ export function StatisticsView() {
 
   useEffect(() => {
     void browser.runtime.sendMessage({ type: 'review-stats' })
-      .then((result: ReviewStatistics) => setStats(result))
+      .then((result: unknown) => {
+        if (isReviewStatistics(result)) setStats(result);
+        else setError('Could not load study statistics.');
+      })
       .catch(() => setError('Could not load study statistics.'));
     void browser.runtime.sendMessage({ type: 'review-settings' })
       .then((result: ReviewSettings) => setLimit(String(result.dailyNewLimit)))
@@ -2949,6 +2968,11 @@ export function StatisticsView() {
   const saveLimit = async () => {
     setError('');
     setNotice('');
+    if (limit.trim() === '') {
+      setError('Enter a whole number between 0 and 500.');
+      return;
+    }
+
     try {
       const result = await browser.runtime.sendMessage({
         type: 'update-review-settings', dailyNewLimit: Number(limit),
@@ -3015,6 +3039,14 @@ export function StatisticsView() {
   );
 }
 ```
+
+`isReviewStatistics` is required, not defensive garnish: `tests/dashboard.test.tsx`
+mocks `sendMessage` with a blanket `mockResolvedValue([])`, so mounting this view
+from the tab test resolves `review-stats` to `[]`, which is truthy and would crash
+`stats.forecast.reduce`. A guard failure must route to the same error string the
+`.catch` path uses rather than silently rendering an empty panel. Likewise the
+blank-limit check must test the raw string, not the parsed number, because a
+deliberately typed `0` is a legitimate value meaning "introduce no new cards".
 
 Note the `aria-label` on each `<dd>`: it is what lets a test read one metric without matching a bare number elsewhere on the page.
 
