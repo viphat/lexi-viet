@@ -1,0 +1,99 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { fakeBrowser } from 'wxt/testing/fake-browser';
+import { StatisticsView } from '../entrypoints/dashboard/StatisticsView';
+import type { ReviewStatistics } from '../src/shared/review';
+
+const stats = (overrides: Partial<ReviewStatistics> = {}): ReviewStatistics => ({
+  dueNow: 4,
+  forecast: Array.from({ length: 7 }, (_, index) => ({ day: index, count: index })),
+  words: { new: 3, learning: 1, review: 6, relearning: 0 },
+  clozes: { new: 2, learning: 0, review: 1, relearning: 1 },
+  reviewsPerDay: Array.from({ length: 30 }, (_, index) => ({ day: index, count: 1 })),
+  passRate: 0.75,
+  reviewsInWindow: 40,
+  streakDays: 5,
+  retainedReviews: 40,
+  trimmed: false,
+  ...overrides,
+});
+
+beforeEach(() => fakeBrowser.reset());
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+describe('StatisticsView', () => {
+  it('reports due load, state counts, pass rate, and streak', async () => {
+    chrome.runtime.sendMessage = vi.fn()
+      .mockResolvedValueOnce(stats())
+      .mockResolvedValueOnce({ dailyNewLimit: 20 });
+    render(<StatisticsView />);
+
+    expect((await screen.findByLabelText('Due now')).textContent).toBe('4');
+    expect(screen.getByLabelText('Pass rate').textContent).toBe('75%');
+    expect(screen.getByLabelText('Current streak').textContent).toBe('5 days');
+    expect(screen.getByLabelText('Words in review').textContent).toBe('6');
+    expect(screen.getByLabelText('Clozes relearning').textContent).toBe('1');
+  });
+
+  it('shows a dash for pass rate when the window holds no reviews', async () => {
+    chrome.runtime.sendMessage = vi.fn()
+      .mockResolvedValueOnce(stats({ passRate: null, reviewsInWindow: 0 }))
+      .mockResolvedValueOnce({ dailyNewLimit: 20 });
+    render(<StatisticsView />);
+
+    expect((await screen.findByLabelText('Pass rate')).textContent).toBe('—');
+  });
+
+  it('warns that a trimmed log is not a lifetime total', async () => {
+    chrome.runtime.sendMessage = vi.fn()
+      .mockResolvedValueOnce(stats({ trimmed: true, retainedReviews: 10_000 }))
+      .mockResolvedValueOnce({ dailyNewLimit: 20 });
+    render(<StatisticsView />);
+
+    expect(await screen.findByText(
+      'Older reviews have been trimmed, so this is not a lifetime total.',
+    )).toBeTruthy();
+  });
+
+  it('saves a valid daily new limit', async () => {
+    chrome.runtime.sendMessage = vi.fn()
+      .mockResolvedValueOnce(stats())
+      .mockResolvedValueOnce({ dailyNewLimit: 20 })
+      .mockResolvedValueOnce({ ok: true, settings: { dailyNewLimit: 8 } });
+    const user = userEvent.setup();
+    render(<StatisticsView />);
+
+    const input = await screen.findByLabelText('Daily new-card limit');
+    await user.clear(input);
+    await user.type(input, '8');
+    await user.click(screen.getByRole('button', { name: 'Save limit' }));
+
+    expect(chrome.runtime.sendMessage).toHaveBeenLastCalledWith({
+      type: 'update-review-settings', dailyNewLimit: 8,
+    });
+    expect((await screen.findByRole('status')).textContent)
+      .toContain('Daily new-card limit saved.');
+  });
+
+  it('reports a rejected daily new limit', async () => {
+    chrome.runtime.sendMessage = vi.fn()
+      .mockResolvedValueOnce(stats())
+      .mockResolvedValueOnce({ dailyNewLimit: 20 })
+      .mockResolvedValueOnce({ ok: false, code: 'INVALID_SETTING' });
+    const user = userEvent.setup();
+    render(<StatisticsView />);
+
+    const input = await screen.findByLabelText('Daily new-card limit');
+    await user.clear(input);
+    await user.type(input, '900');
+    await user.click(screen.getByRole('button', { name: 'Save limit' }));
+
+    expect((await screen.findByRole('alert')).textContent)
+      .toContain('Enter a whole number between 0 and 500.');
+  });
+});

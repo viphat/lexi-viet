@@ -154,11 +154,6 @@ apply to words and phrases, never to sentence entries.
 
 ## Phase 3 scope
 
-> **Status: in progress on this branch.** The FSRS scheduler, cloze validation,
-> queue assembly, statistics derivation, and storage are implemented and tested.
-> Background request routing and the Review and Statistics tabs are still being
-> built. The manual verification below describes the finished behavior.
-
 Phase 3 adds spaced-repetition review. Saved words and phrases become review
 cards, a parked sentence can receive up to ten clozes on contiguous word spans,
 and one mixed queue presents due cards with a configurable daily new-card limit.

@@ -129,3 +129,28 @@ blockquote { margin: .25rem 0; color: #3d4a60; }
   display: flex;
   gap: 0.5rem;
 }
+
+.metrics,
+.state-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin: 0 0 1rem;
+}
+
+.metrics dt,
+.state-counts dt {
+  color: #57606a;
+  font-size: 0.8rem;
+}
+
+.metrics dd,
+.state-counts dd {
+  font-size: 1.4rem;
+  margin: 0;
+}
+
+.day-counts {
+  list-style: none;
+  padding: 0;
+}
