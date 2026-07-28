@@ -64,3 +64,34 @@ blockquote { margin: .25rem 0; color: #3d4a60; }
   border-bottom-color: #0969da;
   font-weight: 600;
 }
+
+.cloze-tokens {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin: 0.5rem 0;
+}
+
+.cloze-tokens button {
+  background: #f6f8fa;
+  border: 1px solid #d0d7de;
+  border-radius: 4px;
+  cursor: pointer;
+  padding: 0.15rem 0.4rem;
+}
+
+.cloze-tokens button.selected {
+  background: #0969da;
+  border-color: #0969da;
+  color: #ffffff;
+}
+
+.cloze-list {
+  list-style: none;
+  padding: 0;
+}
+
+.cloze-answer {
+  color: #57606a;
+  font-size: 0.9rem;
+}

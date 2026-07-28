@@ -6,6 +6,7 @@ import type {
   DictionaryStatus,
 } from '../../src/shared/dictionary';
 import type { Entry, PatchEntryInput, PronunciationResult } from '../../src/shared/model';
+import { ClozeEditor } from './ClozeEditor';
 import { DictionaryPanel, LookupDetail, type DictionaryFeedback } from './DictionaryPanel';
 
 type KindFilter = 'all' | Entry['kind'];
@@ -257,6 +258,16 @@ export function CollectionView() {
               </div>
               <h3>Source</h3>
               <SourceList entry={selected} />
+              {selected.kind === 'sentence' && (
+                <ClozeEditor
+                  entry={selected}
+                  onClozesChanged={(clozes) => setEntries((current) => current.map((entry) =>
+                    entry.id === selected.id && entry.kind === 'sentence'
+                      ? { ...entry, clozes }
+                      : entry,
+                  ))}
+                />
+              )}
               {selected.kind === 'word' && (
                 <section className="dictionary-lookup" aria-labelledby="lookup-heading">
                   <h3 id="lookup-heading">Dictionary details</h3>
