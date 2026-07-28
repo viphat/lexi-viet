@@ -1902,9 +1902,28 @@ export function DashboardApp() {
           </button>
         ))}
       </div>
-      <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`}>
-        {tab === 'collection' && <CollectionView />}
+      <div
+        role="tabpanel"
+        id="panel-collection"
+        aria-labelledby="tab-collection"
+        hidden={tab !== 'collection'}
+      >
+        <CollectionView />
+      </div>
+      <div
+        role="tabpanel"
+        id="panel-review"
+        aria-labelledby="tab-review"
+        hidden={tab !== 'review'}
+      >
         {tab === 'review' && <ReviewView />}
+      </div>
+      <div
+        role="tabpanel"
+        id="panel-statistics"
+        aria-labelledby="tab-statistics"
+        hidden={tab !== 'statistics'}
+      >
         {tab === 'statistics' && <StatisticsView />}
       </div>
     </main>
@@ -1913,6 +1932,14 @@ export function DashboardApp() {
 ```
 
 The `<main className="dashboard-shell">` wrapper and the `<header>` move here from the old file, so the existing dashboard tests still find them.
+
+`CollectionView` is rendered unconditionally and merely hidden when inactive, so
+its filters, selection, and unsaved note/tag text survive a tab round trip.
+`ReviewView` and `StatisticsView` stay behind `&&` guards so they do not mount
+— and do not fetch — until their tab is selected. Because Collection's DOM
+persists while hidden, tests that render the whole `DashboardApp` should reach
+into a panel with `within(screen.getByRole('tabpanel'))` or use role-based
+queries; bare `getByText`/`getByLabelText` do not filter hidden subtrees.
 
 4. Create placeholder `ReviewView` and `StatisticsView` so this task compiles; Tasks 8 and 9 replace their bodies:
 
