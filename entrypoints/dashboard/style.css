@@ -95,3 +95,37 @@ blockquote { margin: .25rem 0; color: #3d4a60; }
   color: #57606a;
   font-size: 0.9rem;
 }
+
+.review-controls {
+  align-items: baseline;
+  display: flex;
+  gap: 1rem;
+  justify-content: space-between;
+}
+
+.review-counts {
+  color: #57606a;
+  font-size: 0.9rem;
+}
+
+.review-card {
+  border: 1px solid #d0d7de;
+  border-radius: 6px;
+  padding: 1rem;
+}
+
+.review-card-kind {
+  color: #57606a;
+  font-size: 0.8rem;
+  text-transform: uppercase;
+}
+
+.review-prompt {
+  font-size: 1.3rem;
+  line-height: 1.5;
+}
+
+.review-grades {
+  display: flex;
+  gap: 0.5rem;
+}

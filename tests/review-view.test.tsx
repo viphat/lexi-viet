@@ -1,0 +1,139 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { fakeBrowser } from 'wxt/testing/fake-browser';
+import { ReviewView } from '../entrypoints/dashboard/ReviewView';
+import type { ReviewCard, ReviewQueue } from '../src/shared/review';
+
+const card: ReviewCard = {
+  state: 'new', due: 1, stability: 0, difficulty: 0, elapsedDays: 0,
+  scheduledDays: 0, learningSteps: 0, reps: 0, lapses: 0,
+};
+
+const queue = (overrides: Partial<ReviewQueue> = {}): ReviewQueue => ({
+  cards: [],
+  dueCount: 0,
+  newAdmitted: 0,
+  newAllowanceRemaining: 20,
+  nextDue: null,
+  ...overrides,
+});
+
+const wordCard = {
+  cardKind: 'word' as const,
+  entryId: 'word-1',
+  card,
+  createdAt: 1,
+  text: 'take into account',
+  note: 'Remember this one.',
+  occurrences: [],
+};
+
+const clozeCard = {
+  cardKind: 'cloze' as const,
+  entryId: 'sentence-1',
+  clozeId: 'cloze-1',
+  card,
+  createdAt: 2,
+  tokens: ['We', 'take', 'it', 'into', 'account.'],
+  tokenStart: 1,
+  tokenEnd: 3,
+  note: '',
+  source: {
+    sourceTitle: '', sourceUrl: '', sourceDomain: '', surrounding: '', capturedAt: 1,
+  },
+};
+
+beforeEach(() => fakeBrowser.reset());
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+describe('ReviewView', () => {
+  it('reports an empty queue with the next due time', async () => {
+    chrome.runtime.sendMessage = vi.fn()
+      .mockResolvedValue(queue({ nextDue: Date.UTC(2026, 6, 29, 8, 0, 0) }));
+    render(<ReviewView />);
+
+    expect(await screen.findByText('Nothing is due right now.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Good' })).toBeNull();
+  });
+
+  it('says the daily new-card limit is reached when no allowance remains', async () => {
+    chrome.runtime.sendMessage = vi.fn()
+      .mockResolvedValue(queue({ newAllowanceRemaining: 0 }));
+    render(<ReviewView />);
+
+    expect(await screen.findByText('Daily new-card limit reached.')).toBeTruthy();
+  });
+
+  it('hides the answer until it is revealed, then grades the card', async () => {
+    chrome.runtime.sendMessage = vi.fn()
+      .mockResolvedValueOnce(queue({ cards: [wordCard], newAdmitted: 1 }))
+      .mockResolvedValueOnce({ ok: true, card: { ...card, state: 'learning' } });
+    const user = userEvent.setup();
+    render(<ReviewView />);
+
+    expect(await screen.findByText('take into account')).toBeTruthy();
+    expect(screen.queryByText('Remember this one.')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Good' })).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Show answer' }));
+    expect(screen.getByText('Remember this one.')).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Good' }));
+    expect(chrome.runtime.sendMessage).toHaveBeenLastCalledWith({
+      type: 'grade-card', entryId: 'word-1', grade: 'good',
+    });
+  });
+
+  it('blanks a cloze span and reveals it, sending the cloze id when grading', async () => {
+    chrome.runtime.sendMessage = vi.fn()
+      .mockResolvedValueOnce(queue({ cards: [clozeCard], newAdmitted: 1 }))
+      .mockResolvedValueOnce({ ok: true, card });
+    const user = userEvent.setup();
+    render(<ReviewView />);
+
+    expect(await screen.findByText('We [...] into account.')).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Show answer' }));
+    expect(screen.getByText('take it')).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Again' }));
+    expect(chrome.runtime.sendMessage).toHaveBeenLastCalledWith({
+      type: 'grade-card', entryId: 'sentence-1', clozeId: 'cloze-1', grade: 'again',
+    });
+  });
+
+  it('filters the queue to one card kind without issuing a request', async () => {
+    chrome.runtime.sendMessage = vi.fn()
+      .mockResolvedValue(queue({ cards: [wordCard, clozeCard], newAdmitted: 2 }));
+    const user = userEvent.setup();
+    render(<ReviewView />);
+
+    await screen.findByText('take into account');
+    expect(chrome.runtime.sendMessage).toHaveBeenCalledTimes(1);
+
+    await user.selectOptions(screen.getByLabelText('Card type'), 'cloze');
+    expect(await screen.findByText('We [...] into account.')).toBeTruthy();
+    expect(chrome.runtime.sendMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it('drops a card that no longer exists and reports it', async () => {
+    chrome.runtime.sendMessage = vi.fn()
+      .mockResolvedValueOnce(queue({ cards: [wordCard], newAdmitted: 1 }))
+      .mockResolvedValueOnce({ ok: false, code: 'ENTRY_NOT_FOUND' });
+    const user = userEvent.setup();
+    render(<ReviewView />);
+
+    await screen.findByText('take into account');
+    await user.click(screen.getByRole('button', { name: 'Show answer' }));
+    await user.click(screen.getByRole('button', { name: 'Good' }));
+
+    expect((await screen.findByRole('alert')).textContent)
+      .toContain('That card is no longer available.');
+    expect(screen.queryByText('take into account')).toBeNull();
+  });
+});
