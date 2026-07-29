@@ -117,12 +117,17 @@ export function CollectionView() {
   );
   const selected = entries.find((entry) => entry.id === selectedId) ?? null;
 
+  // Keyed on `selectedId`, not `selected`: `selected` is recomputed via
+  // `entries.find(...)` every render, so it gets a new object identity
+  // whenever `entries` changes (e.g. EnrichmentPanel's onEntryChanged
+  // rebuilds it). Re-seeding on every `entries` change would silently
+  // discard an unsaved note or tag draft the learner is mid-typing.
   useEffect(() => {
     if (selected) {
       setNote(selected.note);
       setTags(selected.tags.join(', '));
     }
-  }, [selected]);
+  }, [selectedId]);
 
   const patch = async (input: PatchEntryInput) => {
     setError('');
