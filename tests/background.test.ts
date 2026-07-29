@@ -22,6 +22,11 @@ beforeEach(() => {
     getVoices: vi.fn(),
     speak: vi.fn(),
   } as unknown as typeof chrome.tts;
+  chrome.permissions = {
+    contains: vi.fn().mockResolvedValue(false),
+    request: vi.fn().mockResolvedValue(false),
+  } as unknown as typeof chrome.permissions;
+  globalThis.fetch = vi.fn().mockRejectedValue(new Error('unexpected fetch')) as unknown as typeof fetch;
 });
 
 describe('handleRequest', () => {
@@ -260,5 +265,219 @@ describe('handleRequest', () => {
       .resolves.toEqual({ dailyNewLimit: 7 });
     await expect(handleRequest({ type: 'update-review-settings', dailyNewLimit: 900 }))
       .resolves.toEqual({ ok: false, code: 'INVALID_SETTING' });
+  });
+
+  const seedTranslatableWord = () => mutateEntries((entries) => entries.push({
+    kind: 'word', id: 'word-t', text: 'account', normalized: 'account',
+    note: '', tags: [],
+    occurrences: [{
+      sourceTitle: 'T', sourceUrl: 'https://example.com/a', sourceDomain: 'example.com',
+      surrounding: 'We take it into account.', capturedAt: 1,
+    }],
+    createdAt: 1, updatedAt: 1, status: 'inbox',
+  }));
+
+  const grantAllOrigins = () => {
+    chrome.permissions = {
+      contains: vi.fn().mockResolvedValue(true),
+      request: vi.fn().mockResolvedValue(true),
+    } as unknown as typeof chrome.permissions;
+  };
+
+  const denyAllOrigins = () => {
+    chrome.permissions = {
+      contains: vi.fn().mockResolvedValue(false),
+      request: vi.fn().mockResolvedValue(false),
+    } as unknown as typeof chrome.permissions;
+  };
+
+  const respondOnce = (body: string) => {
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true, status: 200, text: () => Promise.resolve(body),
+    }) as unknown as typeof fetch;
+  };
+
+  const translationBody = JSON.stringify([
+    [['tài khoản', 'account', null, null, 1]], null, 'en',
+  ]);
+
+  const aiBody = JSON.stringify({
+    choices: [{
+      message: {
+        content: JSON.stringify({
+          translation: 'tài khoản',
+          meaning: 'nghĩa ở đây',
+          partOfSpeech: 'noun',
+          usage: 'ghi chú',
+          example: 'Open an account.',
+          exampleTranslation: 'Mở một tài khoản.',
+        }),
+      },
+    }],
+  });
+
+  it('translates an entry and stores it in the Google slot', async () => {
+    await seedTranslatableWord();
+    grantAllOrigins();
+    respondOnce(translationBody);
+
+    await expect(handleRequest({ type: 'translate-entry', entryId: 'word-t' }))
+      .resolves.toMatchObject({ ok: true, translation: { text: 'tài khoản' } });
+
+    const entry = (await listEntries()).find(({ id }) => id === 'word-t');
+    expect(entry?.googleTranslation?.text).toBe('tài khoản');
+    expect(entry?.aiAnnotation).toBeUndefined();
+  });
+
+  it('refuses an occupied slot without spending a request', async () => {
+    await seedTranslatableWord();
+    grantAllOrigins();
+    respondOnce(translationBody);
+    await handleRequest({ type: 'translate-entry', entryId: 'word-t' });
+
+    globalThis.fetch = vi.fn() as unknown as typeof fetch;
+    await expect(handleRequest({ type: 'translate-entry', entryId: 'word-t' }))
+      .resolves.toEqual({ ok: false, code: 'SLOT_OCCUPIED' });
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+
+  it('refuses a missing entry without spending a request', async () => {
+    grantAllOrigins();
+    globalThis.fetch = vi.fn() as unknown as typeof fetch;
+
+    await expect(handleRequest({ type: 'translate-entry', entryId: 'nope' }))
+      .resolves.toEqual({ ok: false, code: 'ENTRY_NOT_FOUND' });
+    await expect(handleRequest({ type: 'ai-annotate-entry', entryId: 'nope' }))
+      .resolves.toEqual({ ok: false, code: 'ENTRY_NOT_FOUND' });
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+
+  it('refuses an ungranted host without spending a request', async () => {
+    await seedTranslatableWord();
+    denyAllOrigins();
+    globalThis.fetch = vi.fn() as unknown as typeof fetch;
+
+    await expect(handleRequest({ type: 'translate-entry', entryId: 'word-t' }))
+      .resolves.toEqual({ ok: false, code: 'HOST_PERMISSION_DENIED' });
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+
+  it('refuses an AI request with no key, before the permission check', async () => {
+    await seedTranslatableWord();
+    grantAllOrigins();
+    globalThis.fetch = vi.fn() as unknown as typeof fetch;
+
+    await expect(handleRequest({ type: 'ai-annotate-entry', entryId: 'word-t' }))
+      .resolves.toEqual({ ok: false, code: 'AI_KEY_MISSING' });
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+
+  it('annotates an entry with provenance from the configured provider', async () => {
+    await seedTranslatableWord();
+    grantAllOrigins();
+    await handleRequest({ type: 'set-ai-key', key: 'sk-test' });
+    await handleRequest({
+      type: 'update-ai-settings', provider: 'deepseek', model: 'deepseek-v4-flash',
+    });
+    respondOnce(aiBody);
+
+    await expect(handleRequest({ type: 'ai-annotate-entry', entryId: 'word-t' }))
+      .resolves.toMatchObject({
+        ok: true,
+        annotation: {
+          translation: 'tài khoản',
+          provider: 'deepseek',
+          model: 'deepseek-v4-flash',
+          rawText: '',
+        },
+      });
+
+    const [url, init] = (globalThis.fetch as unknown as ReturnType<typeof vi.fn>).mock.calls[0];
+    expect(url).toBe('https://api.deepseek.com/chat/completions');
+    expect((init as RequestInit).headers).toMatchObject({
+      Authorization: 'Bearer sk-test',
+    });
+    expect((init as RequestInit).body).toContain('We take it into account.');
+  });
+
+  it('rejects a duplicate in-flight request for the same entry and slot', async () => {
+    await seedTranslatableWord();
+    grantAllOrigins();
+
+    let release: (value: unknown) => void = () => {};
+    globalThis.fetch = vi.fn().mockReturnValue(new Promise((resolve) => {
+      release = resolve;
+    })) as unknown as typeof fetch;
+
+    const firstCall = handleRequest({ type: 'translate-entry', entryId: 'word-t' });
+    const secondCall = handleRequest({ type: 'translate-entry', entryId: 'word-t' });
+
+    await expect(secondCall).resolves.toEqual({ ok: false, code: 'REQUEST_IN_FLIGHT' });
+
+    release({ ok: true, status: 200, text: () => Promise.resolve(translationBody) });
+    await expect(firstCall).resolves.toMatchObject({ ok: true });
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('releases the in-flight key after a failure so a retry is possible', async () => {
+    await seedTranslatableWord();
+    grantAllOrigins();
+    globalThis.fetch = vi.fn().mockRejectedValue(new TypeError('offline')) as unknown as typeof fetch;
+
+    await expect(handleRequest({ type: 'translate-entry', entryId: 'word-t' }))
+      .resolves.toEqual({ ok: false, code: 'NETWORK_FAILED' });
+
+    respondOnce(translationBody);
+    await expect(handleRequest({ type: 'translate-entry', entryId: 'word-t' }))
+      .resolves.toMatchObject({ ok: true });
+  });
+
+  it('clears a slot and permits a fresh request', async () => {
+    await seedTranslatableWord();
+    grantAllOrigins();
+    respondOnce(translationBody);
+    await handleRequest({ type: 'translate-entry', entryId: 'word-t' });
+
+    await expect(handleRequest({
+      type: 'clear-enrichment', entryId: 'word-t', slot: 'google',
+    })).resolves.toEqual({ ok: true });
+    await expect(handleRequest({
+      type: 'clear-enrichment', entryId: 'word-t', slot: 'google',
+    })).resolves.toEqual({ ok: false, code: 'SLOT_EMPTY' });
+  });
+
+  it('never returns the credential through any read path', async () => {
+    await handleRequest({ type: 'set-ai-key', key: 'sk-super-secret' });
+
+    const settings = await handleRequest({ type: 'ai-settings' });
+    expect(JSON.stringify(settings)).not.toContain('sk-super-secret');
+    expect(settings).toEqual({
+      provider: 'openai', model: 'gpt-5.6-luna', keyConfigured: true,
+    });
+
+    await expect(handleRequest({ type: 'clear-ai-key' })).resolves.toEqual({ ok: true });
+    await expect(handleRequest({ type: 'ai-settings' })).resolves.toMatchObject({
+      keyConfigured: false,
+    });
+  });
+
+  it('validates provider and model on update', async () => {
+    await expect(handleRequest({
+      type: 'update-ai-settings', provider: 'openrouter', model: 'openai/gpt-5.6-luna',
+    })).resolves.toEqual({
+      ok: true,
+      settings: {
+        provider: 'openrouter', model: 'openai/gpt-5.6-luna', keyConfigured: false,
+      },
+    });
+
+    await expect(handleRequest({
+      type: 'update-ai-settings', provider: 'nope' as 'openai', model: 'x',
+    })).resolves.toEqual({ ok: false, code: 'INVALID_AI_SETTING' });
+    await expect(handleRequest({
+      type: 'update-ai-settings', provider: 'openai', model: '   ',
+    })).resolves.toEqual({ ok: false, code: 'INVALID_AI_SETTING' });
+    await expect(handleRequest({ type: 'set-ai-key', key: '  ' }))
+      .resolves.toEqual({ ok: false, code: 'INVALID_AI_SETTING' });
   });
 });
