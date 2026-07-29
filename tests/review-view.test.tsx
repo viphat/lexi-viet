@@ -324,4 +324,36 @@ describe('ReviewView', () => {
     resolveGrade({ ok: true, card: { ...card, state: 'learning' } });
     await screen.findByText('Nothing is due right now.');
   });
+
+  it('shows stored Vietnamese read-only on reveal, with no request buttons', async () => {
+    chrome.runtime.sendMessage = vi.fn().mockResolvedValue({
+      cards: [{
+        cardKind: 'word',
+        entryId: 'word-1',
+        card: {
+          state: 'new', due: 0, stability: 0, difficulty: 0, elapsedDays: 0,
+          scheduledDays: 0, learningSteps: 0, reps: 0, lapses: 0,
+        },
+        createdAt: 1,
+        text: 'account',
+        note: '',
+        surrounding: '',
+        googleTranslation: 'tài khoản',
+        aiTranslation: 'tài khoản (AI)',
+        aiMeaning: 'nghĩa tiếng Việt',
+      }],
+      dueCount: 0,
+      newAdmitted: 1,
+      newAllowanceRemaining: 19,
+      nextDue: null,
+    });
+    render(<ReviewView />);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Show answer' }));
+
+    expect(screen.getByLabelText('Translation').textContent).toContain('tài khoản');
+    expect(screen.getByLabelText('Meaning').textContent).toBe('nghĩa tiếng Việt');
+    expect(screen.queryByRole('button', { name: 'Translate' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Explain with AI' })).toBeNull();
+  });
 });

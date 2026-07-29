@@ -279,3 +279,94 @@ describe('deriveStatistics', () => {
     expect(full.trimmed).toBe(true);
   });
 });
+
+describe('queue card enrichment snapshots', () => {
+  it('carries translations and meaning as plain strings on a word card', () => {
+    const queue = buildReviewQueue({
+      entries: [{
+        kind: 'word', id: 'word-1', text: 'account', normalized: 'account',
+        note: '', tags: [], occurrences: [], createdAt: 1, updatedAt: 1,
+        status: 'inbox',
+        googleTranslation: {
+          text: 'tài khoản', detectedSourceLanguage: 'en', requestedAt: 1,
+        },
+        aiAnnotation: {
+          translation: 'tài khoản (AI)',
+          insight: {
+            meaning: 'nghĩa tiếng Việt',
+            partOfSpeech: 'noun',
+            usage: 'ghi chú',
+            example: 'Open an account.',
+            exampleTranslation: 'Mở một tài khoản.',
+          },
+          rawText: '',
+          provider: 'deepseek',
+          model: 'deepseek-v4-flash',
+          requestedAt: 2,
+        },
+      }],
+      log: [],
+      settings: { dailyNewLimit: 20 },
+      now: 1000,
+    });
+
+    expect(queue.cards[0]).toMatchObject({
+      googleTranslation: 'tài khoản',
+      aiTranslation: 'tài khoản (AI)',
+      aiMeaning: 'nghĩa tiếng Việt',
+    });
+  });
+
+  it('uses empty strings when an entry has no enrichment', () => {
+    const queue = buildReviewQueue({
+      entries: [{
+        kind: 'word', id: 'word-2', text: 'bare', normalized: 'bare',
+        note: '', tags: [], occurrences: [], createdAt: 1, updatedAt: 1,
+        status: 'inbox',
+      }],
+      log: [],
+      settings: { dailyNewLimit: 20 },
+      now: 1000,
+    });
+
+    expect(queue.cards[0]).toMatchObject({
+      googleTranslation: '', aiTranslation: '', aiMeaning: '',
+    });
+  });
+
+  it('carries the sentence enrichment onto each cloze card', () => {
+    const queue = buildReviewQueue({
+      entries: [{
+        kind: 'sentence', id: 'sentence-1', text: 'We take it into account.',
+        note: '', tags: [],
+        source: {
+          sourceTitle: '', sourceUrl: '', sourceDomain: '', surrounding: '',
+          capturedAt: 1,
+        },
+        createdAt: 1, updatedAt: 1, status: 'inbox',
+        googleTranslation: {
+          text: 'Chúng tôi cân nhắc điều đó.',
+          detectedSourceLanguage: 'en',
+          requestedAt: 1,
+        },
+        clozes: [{
+          id: 'cloze-1', tokenStart: 1, tokenEnd: 2, createdAt: 1,
+          review: {
+            state: 'new', due: 0, stability: 0, difficulty: 0, elapsedDays: 0,
+            scheduledDays: 0, learningSteps: 0, reps: 0, lapses: 0,
+          },
+        }],
+      }],
+      log: [],
+      settings: { dailyNewLimit: 20 },
+      now: 1000,
+    });
+
+    expect(queue.cards[0]).toMatchObject({
+      cardKind: 'cloze',
+      googleTranslation: 'Chúng tôi cân nhắc điều đó.',
+      aiTranslation: '',
+      aiMeaning: '',
+    });
+  });
+});

@@ -226,3 +226,20 @@ blockquote { margin: .25rem 0; color: #3d4a60; }
   display: flex;
   gap: 0.5rem;
 }
+
+.review-enrichment {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0.5rem 0;
+}
+
+.review-enrichment dt {
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #666;
+}
+
+.review-enrichment dd {
+  margin: 0;
+}

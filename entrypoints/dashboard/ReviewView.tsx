@@ -46,6 +46,33 @@ function ClozePrompt({ card, revealed }: { card: ClozeQueueCard; revealed: boole
   );
 }
 
+/**
+ * Read-only. Review issues no network request and shows no request buttons, so
+ * a study session stays fast and free while enrichment done earlier in the
+ * Collection view pays off exactly when recall is being tested.
+ */
+function ReviewEnrichment({ card }: { card: ReviewQueueCard }) {
+  const translation = card.aiTranslation || card.googleTranslation;
+  if (!translation && !card.aiMeaning) return null;
+
+  return (
+    <dl className="review-enrichment">
+      {translation && (
+        <div>
+          <dt>Translation</dt>
+          <dd aria-label="Translation">{translation}</dd>
+        </div>
+      )}
+      {card.aiMeaning && (
+        <div>
+          <dt>Meaning</dt>
+          <dd aria-label="Meaning">{card.aiMeaning}</dd>
+        </div>
+      )}
+    </dl>
+  );
+}
+
 // The queue is refetched whenever a session drains, so a malformed response is
 // no longer a mount-only risk. Validate before storing it: the empty view reads
 // the counters directly, and `undefined` there would take the tab down.
@@ -240,6 +267,7 @@ export function ReviewView() {
             <>
               {current.note && <p>{current.note}</p>}
               {current.surrounding && <blockquote>{current.surrounding}</blockquote>}
+              <ReviewEnrichment card={current} />
               {current.cardKind === 'word' && (
                 <>
                   <div className="dictionary-actions">
