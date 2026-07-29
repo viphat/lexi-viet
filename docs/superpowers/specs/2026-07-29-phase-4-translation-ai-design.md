@@ -402,9 +402,20 @@ and the credential unchanged. Each failure surfaces as concise English feedback
 rather than a crash.
 
 A structurally invalid stored slot, whether hand-edited or written by a future
-format, is treated as absent rather than throwing, and can be overwritten by a
-fresh request. Repair never alters source text, notes, tags, occurrences, or
-review state.
+format, never throws: occupancy is a truthiness test, and rendering a malformed
+annotation degrades to incomplete labels rather than crashing the view. It is
+treated as **occupied**, not absent, so a fresh request is refused with
+`SLOT_OCCUPIED` until the learner clears the slot. Clearing is the recovery path
+and it always succeeds.
+
+This is a deliberate correction to an earlier draft of this design, which
+claimed such a slot would be treated as absent and silently overwritten. It is
+not, and no `isGoogleTranslation` / `isAiAnnotation` guard exists. Overwriting
+would have been the more convenient behaviour but a worse one: it would let a
+malformed slot be replaced without the learner ever learning it existed, and it
+would need a validating guard on every read. Refuse-and-let-them-clear keeps the
+write-once rule honest with no new validation surface. Nothing about this path
+alters source text, notes, tags, occurrences, or review state.
 
 An entry with no enrichment, a learner with no key, and an ungranted host
 permission are all normal states, not errors.
@@ -430,8 +441,11 @@ in-flight guard rejecting a duplicate and releasing on both success and failure,
 that a refused request performs no fetch at all, and that no read path returns
 the credential.
 
-Component tests cover the request buttons disabled when no key or no permission
-is present, feedback for each error code, the clear flow, structured insight
+Component tests cover the request buttons staying enabled when no key or no host
+permission is present — a disabled control with no explanation is worse than a
+click that answers "Add an API key in Settings first", so the actionable error is
+the intended behaviour rather than a missing guard — feedback for each error
+code, the clear flow, structured insight
 rendering, the `rawText` fallback rendering, the write-only credential surface,
 model validation, search matching a Vietnamese translation and meaning while
 ignoring raw fallback text, and the Review view showing slots without request

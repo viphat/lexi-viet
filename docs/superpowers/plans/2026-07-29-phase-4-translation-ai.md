@@ -3535,14 +3535,22 @@ field name in Tasks 1 and 8; `model` is the stored and editable value. The queue
 card fields are `googleTranslation` / `aiTranslation` / `aiMeaning` in Tasks 9's
 type change, populator, and view.
 
-**Two deliberate departures from the spec's letter**, both recorded here so a
-reviewer does not read them as drift:
+**One deliberate departure from the spec's letter**, recorded here so a reviewer
+does not read it as drift:
 
-1. The spec says the AI panel requests the provider host permission. The plan
+1. ~~The spec says the AI panel requests the provider host permission. The plan
    instead grants the provider origin in Settings (Task 8) and has the panel
-   surface `HOST_PERMISSION_DENIED` (Task 7). This keeps the panel from needing
-   to know which provider is configured, and the grant still happens inside a
-   user gesture. Behaviour a learner sees is unchanged.
+   surface `HOST_PERMISSION_DENIED` (Task 7).~~ **Withdrawn — this departure was
+   wrong and was reverted during the final review.** It created a first-run dead
+   end: a learner who saves a key without also clicking *Save provider* (there is
+   nothing to save, since the provider and model are prefilled) got
+   `HOST_PERMISSION_DENIED` from the enrichment panel with no prompt and no path
+   forward, making the paid feature unreachable. The panel now loads the
+   configured provider on mount and requests that origin itself, which is what
+   the spec said all along. The claim that "behaviour a learner sees is
+   unchanged" was simply false, and it is left visible here because a departure
+   justified with an untested behavioural claim is the failure mode worth
+   remembering.
 2. Review carries only translation and meaning, not the whole insight. The spec
    says "filled slots read-only"; carrying five more strings per card on a
    200-card queue would work against the recorded "queue cards stay small"
