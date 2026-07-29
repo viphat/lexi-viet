@@ -21,6 +21,17 @@ import {
   type CardState,
   type ReviewCard,
 } from '../shared/review';
+import {
+  defaultAiSettings,
+  findProvider,
+  type AiAnnotateResult,
+  type AiAnnotation,
+  type AiSettings,
+  type ClearEnrichmentResult,
+  type EnrichmentSlot,
+  type GoogleTranslation,
+  type TranslateEntryResult,
+} from '../shared/enrichment';
 import { buildCloze, validateClozeRange } from './cloze';
 import { ensureReviewCard, gradeCard } from './srs';
 import { loadDefaultDictionary } from './default-dictionary';
@@ -30,6 +41,8 @@ const entriesKey = 'entries';
 const activeDictionaryKey = 'activeDictionary';
 const reviewLogKey = 'reviewLog';
 const reviewSettingsKey = 'reviewSettings';
+const aiSettingsKey = 'aiSettings';
+const aiCredentialKey = 'aiCredential';
 let tail: Promise<unknown> = Promise.resolve();
 
 function enqueue<T>(operation: () => Promise<T>): Promise<T> {
@@ -270,4 +283,141 @@ export function gradeEntryCard(
     await browser.storage.local.set({ [entriesKey]: entries, [reviewLogKey]: log });
     return { ok: true, card: graded };
   });
+}
+
+// Phase 4 enrichment. Like the Phase 3 review writes, none of these touches
+// `entry.updatedAt`: `patchEntry` remains its only writer, so translating an
+// entry cannot reorder a recently-edited view.
+
+/**
+ * One read that both authorizes the request and returns what the prompt needs.
+ *
+ * The background calls this BEFORE the network request, so an occupied slot or
+ * a deleted entry costs nothing. The write functions below repeat the occupancy
+ * check inside the serialized queue, which is the authoritative one.
+ */
+export async function readEnrichmentTarget(
+  entryId: string,
+  slot: EnrichmentSlot,
+): Promise<
+  | { ok: true; text: string; context: string }
+  | { ok: false; code: 'ENTRY_NOT_FOUND' | 'SLOT_OCCUPIED' }
+> {
+  const entry = await getEntry(entryId);
+  if (!entry) return { ok: false, code: 'ENTRY_NOT_FOUND' };
+
+  const occupied = slot === 'google' ? entry.googleTranslation : entry.aiAnnotation;
+  if (occupied) return { ok: false, code: 'SLOT_OCCUPIED' };
+
+  return {
+    ok: true,
+    text: entry.text,
+    context: entry.kind === 'word'
+      ? entry.occurrences[0]?.surrounding ?? ''
+      : entry.source.surrounding,
+  };
+}
+
+export function writeGoogleTranslation(
+  entryId: string,
+  translation: GoogleTranslation,
+): Promise<TranslateEntryResult> {
+  return mutateEntriesConditionally<TranslateEntryResult>((entries) => {
+    const entry = entries.find(({ id }) => id === entryId);
+    if (!entry) return { commit: false, result: { ok: false, code: 'ENTRY_NOT_FOUND' } };
+    if (entry.googleTranslation) {
+      return { commit: false, result: { ok: false, code: 'SLOT_OCCUPIED' } };
+    }
+
+    entry.googleTranslation = translation;
+    return { commit: true, result: { ok: true, translation } };
+  });
+}
+
+export function writeAiAnnotation(
+  entryId: string,
+  annotation: AiAnnotation,
+): Promise<AiAnnotateResult> {
+  return mutateEntriesConditionally<AiAnnotateResult>((entries) => {
+    const entry = entries.find(({ id }) => id === entryId);
+    if (!entry) return { commit: false, result: { ok: false, code: 'ENTRY_NOT_FOUND' } };
+    if (entry.aiAnnotation) {
+      return { commit: false, result: { ok: false, code: 'SLOT_OCCUPIED' } };
+    }
+
+    entry.aiAnnotation = annotation;
+    return { commit: true, result: { ok: true, annotation } };
+  });
+}
+
+export function clearEnrichment(
+  entryId: string,
+  slot: EnrichmentSlot,
+): Promise<ClearEnrichmentResult> {
+  return mutateEntriesConditionally<ClearEnrichmentResult>((entries) => {
+    const entry = entries.find(({ id }) => id === entryId);
+    if (!entry) return { commit: false, result: { ok: false, code: 'ENTRY_NOT_FOUND' } };
+
+    const present = slot === 'google' ? entry.googleTranslation : entry.aiAnnotation;
+    if (!present) return { commit: false, result: { ok: false, code: 'SLOT_EMPTY' } };
+
+    if (slot === 'google') delete entry.googleTranslation;
+    else delete entry.aiAnnotation;
+
+    return { commit: true, result: { ok: true } };
+  });
+}
+
+function isAiSettings(value: unknown): value is AiSettings {
+  if (typeof value !== 'object' || value === null) return false;
+
+  const candidate = value as AiSettings;
+  return Boolean(findProvider(candidate.provider))
+    && typeof candidate.model === 'string'
+    && candidate.model.trim().length > 0;
+}
+
+export async function getAiSettings(): Promise<AiSettings> {
+  const stored = (await browser.storage.local.get(aiSettingsKey))[aiSettingsKey];
+  // A copy, never the stored object and never a shared default: a caller that
+  // mutates what it is handed must not corrupt later reads.
+  return isAiSettings(stored) ? { ...stored } : defaultAiSettings();
+}
+
+export function saveAiSettings(
+  provider: string,
+  model: string,
+): Promise<AiSettings | null> {
+  const descriptor = findProvider(provider);
+  const trimmed = model.trim();
+  if (!descriptor || !trimmed) return Promise.resolve(null);
+
+  return enqueue(async () => {
+    const settings: AiSettings = { provider: descriptor.id, model: trimmed };
+    await browser.storage.local.set({ [aiSettingsKey]: settings });
+    return settings;
+  });
+}
+
+// The credential lives under its own storage key so Phase 5 backup and Phase 6
+// sync can exclude it by an explicit allowlist. If either serialized
+// `chrome.storage.local` wholesale, the key would land in a plaintext file the
+// learner may share or sync.
+export async function getAiKey(): Promise<string> {
+  const stored = (await browser.storage.local.get(aiCredentialKey))[aiCredentialKey];
+  return typeof stored === 'string' ? stored : '';
+}
+
+export function saveAiKey(key: string): Promise<boolean> {
+  const trimmed = key.trim();
+  if (!trimmed) return Promise.resolve(false);
+
+  return enqueue(async () => {
+    await browser.storage.local.set({ [aiCredentialKey]: trimmed });
+    return true;
+  });
+}
+
+export function clearAiKey(): Promise<void> {
+  return enqueue(() => browser.storage.local.remove(aiCredentialKey));
 }
