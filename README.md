@@ -3,11 +3,14 @@
 LexiViet is a local-first Chrome extension for Vietnamese speakers learning
 English while reading the web. It captures English words, phrases, and sentences
 with their source context, explains them in Vietnamese from a dictionary you
-import, speaks them with the browser's local text-to-speech, and schedules recall
-with FSRS spaced repetition.
+import, speaks them with the browser's local text-to-speech, schedules recall
+with FSRS spaced repetition, and can translate or explain an entry on demand.
 
-Your data stays in your browser. LexiViet makes no network request: it has no host
-permissions, downloads no dictionary, and sends no text to any service.
+Your data stays in your browser. LexiViet makes no network request unless you
+click **Translate** or **Explain with AI** on a specific entry, and each of those
+needs an optional host permission you grant at the moment of first use. Nothing is
+sent automatically, there is no bulk action, capture and review never reach the
+network, and dictionary data and speech are always local.
 
 ## Prerequisites
 
@@ -55,10 +58,21 @@ npm run build
 | 1 | Capture words, phrases, and sentences; browse them in a dashboard |
 | 2 | Import an English-to-Vietnamese dictionary; local English pronunciation |
 | 3 | FSRS review of words, sentence clozes, and study statistics |
-| 4–6 | Translation/AI, export/backup, encrypted folder sync (not yet built) |
+| 4 | Explicit-click translation and bring-your-own-key AI explanation |
+| 5–6 | Export/backup, encrypted folder sync (not yet built) |
 
-The permission set is exactly `activeTab`, `contextMenus`, `scripting`, `storage`,
-and `tts`. There are no host permissions.
+The required permission set is exactly `activeTab`, `contextMenus`, `scripting`,
+`storage`, and `tts`, and there are no `host_permissions`. Phase 4 added four
+**optional** host permissions, which Chrome does not grant until you accept a
+prompt:
+
+```
+https://api.deepseek.com/*   https://api.openai.com/*
+https://openrouter.ai/*      https://translate.googleapis.com/*
+```
+
+Every origin is fixed. There is no wildcard, because a provider origin always
+comes from an in-code registry and never from anything you type.
 
 ## Local English-to-Vietnamese dictionaries
 
@@ -117,16 +131,6 @@ voice. No audio is recorded, cached, or stored.
 
 Phase 1 establishes a Chrome Manifest V3 extension foundation for capturing selected words and sentences, storing entries locally, and presenting the initial popup and dashboard experiences. It uses only the permissions needed for active-tab capture, context menus, scripting, and local storage. Network access and additional permissions are out of scope.
 
-## Phase 1 manual verification
-
-1. Run npm run dev, load .output/chrome-mv3-dev in chrome://extensions, and open an HTTPS page.
-2. Select Take into account; save it from the context menu, then save a case/whitespace variant from the popup. The dashboard shows one word with two occurrences.
-3. Select a full sentence; save it with the sentence action. The dashboard shows a separate sentence entry.
-4. Trigger both keyboard shortcuts from a selected page and verify the same capture results.
-5. Search by text and tag; edit a note and tags; archive and restore the entry. Reload the dashboard and verify the changes remain.
-6. Open chrome://newtab; a capture must not crash and retained source URL, title, and domain are blank.
-7. Inspect the background service worker console; no network request is made during all steps.
-
 ## Phase 2 scope
 
 Phase 2 adds an offline dictionary and pronunciation. The dashboard imports one
@@ -138,19 +142,6 @@ An imported dictionary survives restarts and is never replaced by automatic
 default seeding — only an explicitly confirmed restore can replace it. A rejected
 import leaves the previous dictionary usable. Dictionary lookup and pronunciation
 apply to words and phrases, never to sentence entries.
-
-## Phase 2 manual verification
-
-1. Run npm run dev and load the extension. Open the dashboard's Dictionary area; with no import it reports that the default dictionary is unavailable.
-2. Convert a Kaikki extract with the command above, then import the generated JSON. The status shows the source name, attribution, licence, entry count, and activation time.
-3. Import a malformed file (for example a truncated JSON file). The import is rejected with a specific message and the previously active dictionary still works.
-4. Select a saved word that exists in the dictionary and click **Look up dictionary**. Confirm the match label and that Vietnamese meanings appear as plain text.
-5. Select a saved multi-word phrase that has no phrase entry. Confirm component matches are labelled per component.
-6. Import a dictionary whose meaning text contains `<img src=x onerror=alert(1)>`. Confirm it displays as literal text and that no dialog appears.
-7. Click **Play pronunciation** on a word. Confirm speech plays, or that a concise unavailable message appears on a machine with no local English voice.
-8. Select a sentence entry. Confirm it offers no dictionary or pronunciation action.
-9. Reload the dashboard and confirm the imported dictionary is still active.
-10. Inspect the background service worker console; no network request is made during any step.
 
 ## Phase 3 scope
 
@@ -190,31 +181,67 @@ Scheduling runs entirely in the browser. Phase 3 adds no manifest permission and
 makes no network request. Reverse Vietnamese-to-English cards, typed answer
 checking, grade undo, and review notifications are out of scope.
 
-## Phase 3 manual verification
+## Phase 4 scope
 
-1. Run `npm run dev` and load `.output/chrome-mv3-dev` in `chrome://extensions`.
-2. Capture a word and a sentence, then open the dashboard.
-3. On the Collection tab, select the sentence, click two neighbouring words, and
-   add a cloze. Confirm the blanked preview appears and that adding the same span
-   twice is rejected.
-4. Open the Review tab. Confirm the word and the cloze both appear, that the
-   cloze prompt hides its span behind `[...]`, and that the answer stays hidden
-   until you click **Show answer**.
-5. Grade the two cards you have. Grading is Again, Hard, Good, or Easy;
-   confirm the queue advances and no error appears. Trying all four grades in
-   one sitting is not possible with only two cards, since a graded card's next
-   due time can be minutes to days out — revisit the tab as cards come due to
-   exercise the remaining grades.
-6. Grade your last card **Again**. Confirm the exhausted view reports a next due
-   time about one minute out rather than omitting it — this is the refetch that
-   fires when a session drains.
-7. Open the Statistics tab. Confirm due counts, state counts, a pass rate, a
-   streak of 1 day, and one bar per day across the thirty-day review chart. Set
-   the daily new-card limit to 0, reopen the Review tab, and confirm it reports
-   the limit is reached.
-8. Archive a reviewed word on the Collection tab and confirm it leaves the review
-   queue. Restore it and confirm it is no longer suspended; re-enter the Review
-   tab once the card is due again to see it reappear.
-9. Reload the dashboard and confirm cards, clozes, and statistics persist.
-10. Inspect the background service worker console; no network request is made
-    during any step.
+Phase 4 turns a captured entry into Vietnamese through two independent sources,
+each on an explicit click. **Translate** uses a Google-compatible endpoint and
+needs no credential. **Explain with AI** uses an API key you supply, and returns a
+Vietnamese translation together with a structured explanation — meaning, part of
+speech, a usage note, and an example — prompted with the source context the entry
+was actually read in, so a word is explained in the sense you encountered.
+
+Both actions apply to words, phrases, and sentences. Each result occupies its own
+write-once slot: a request never overwrites an existing result, neither source can
+overwrite the other, and neither touches your note, your tags, or the captured
+English. Clearing a slot is a separate deliberate action, after which you can
+request again. Collection search matches Vietnamese translations and meanings, so
+you can find an entry by the meaning you remember rather than the English you
+forgot.
+
+Review shows stored Vietnamese read-only when you reveal a card. There are no
+request buttons there, so a study session stays fast and spends nothing.
+
+### Providers and your API key
+
+Choose OpenAI, DeepSeek, or OpenRouter in the dashboard's **Settings** tab. All
+three speak the same wire format, so one adapter serves them. The model name is a
+free-text field with a per-provider default, deliberately not a fixed list: vendor
+model IDs change faster than this extension ships, so if a request is rejected,
+check the provider's current model list and update the field.
+
+Your key is stored on this device only, is never displayed again after you save it,
+and is never returned by any internal message — the dashboard only ever learns
+whether a key is configured. **It is not encrypted at rest**, so anyone with read
+access to your Chrome profile directory could recover it. Remove it from Settings
+at any time.
+
+### Spending safeguards
+
+The AI path spends your API credit, so LexiViet constrains it deliberately:
+
+- No automatic calls anywhere — not at capture, not during review, not on a timer.
+- No bulk action. There is no "translate everything" control.
+- Every rejection is decided *before* the request is sent, so a refused action
+  costs nothing.
+- A duplicate click while a request is in flight is refused rather than billed
+  twice.
+
+### Known limitation of the translation source
+
+The translation endpoint is an undocumented Google service used without a key. It
+is rate-limited by IP address and can start refusing requests or change its
+response format without notice, in which case **Translate** reports a recoverable
+error and stores nothing. Switching to a keyed, supported translation API is a
+contained change: the provider seam is a single module.
+
+### Handling of untrusted text
+
+Translation output, AI output, and imported dictionary text are all treated as
+untrusted and rendered only as plain text — never as HTML, Markdown, or a link.
+The AI prompt includes text from the page you were reading, so a hostile page can
+try to influence the reply; that reply can only ever become misleading stored
+text, because it is never executed, linked, or navigated to.
+
+`src/lib/net.ts` is the only module in the codebase that performs a network
+request, and `tests/architecture.test.ts` enforces that mechanically rather than
+by convention.
