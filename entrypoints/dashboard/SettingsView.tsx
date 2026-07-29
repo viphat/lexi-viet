@@ -11,6 +11,8 @@ import {
 
 type Feedback = { kind: 'error' | 'success'; message: string };
 
+const providerPermissionDeniedMessage = 'Permission for that provider was not granted.';
+
 export function SettingsView() {
   const [provider, setProvider] = useState<AiProviderId>(aiProviders[0].id);
   const [model, setModel] = useState('');
@@ -33,6 +35,16 @@ export function SettingsView() {
   const saveProvider = async () => {
     setFeedback(null);
 
+    // Reject an obviously-invalid model before prompting for a host
+    // permission: a learner who clears the model field and clicks Save
+    // provider should not see a Chrome permission prompt for a save that
+    // was never going to happen. The background's INVALID_AI_SETTING
+    // check below remains the authoritative validation.
+    if (!model.trim()) {
+      setFeedback({ kind: 'error', message: 'Enter a model name.' });
+      return;
+    }
+
     const descriptor = findProvider(provider) ?? aiProviders[0];
     const origins = [`${descriptor.origin}/*`];
     try {
@@ -42,17 +54,11 @@ export function SettingsView() {
       // from the click handler, which is why it lives in UI code.
       const granted = await browser.permissions.request({ origins });
       if (!granted) {
-        setFeedback({
-          kind: 'error',
-          message: 'Permission for that provider was not granted.',
-        });
+        setFeedback({ kind: 'error', message: providerPermissionDeniedMessage });
         return;
       }
     } catch {
-      setFeedback({
-        kind: 'error',
-        message: 'Permission for that provider was not granted.',
-      });
+      setFeedback({ kind: 'error', message: providerPermissionDeniedMessage });
       return;
     }
 

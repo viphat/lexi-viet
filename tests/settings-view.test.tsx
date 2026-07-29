@@ -88,6 +88,25 @@ describe('SettingsView', () => {
       .toContain('Enter a model name.');
   });
 
+  it('rejects a blank model before ever prompting for a host permission', async () => {
+    chrome.runtime.sendMessage = vi.fn().mockResolvedValue({
+      provider: 'openai', model: 'gpt-5.6-luna', keyConfigured: false,
+    });
+    render(<SettingsView />);
+
+    const model = await screen.findByLabelText('Model');
+    await userEvent.clear(model);
+    await userEvent.type(model, '   ');
+    await userEvent.click(screen.getByRole('button', { name: 'Save provider' }));
+
+    expect((await screen.findByRole('alert')).textContent)
+      .toContain('Enter a model name.');
+    expect(chrome.permissions.request).not.toHaveBeenCalled();
+    expect(chrome.runtime.sendMessage).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'update-ai-settings' }),
+    );
+  });
+
   it('saves and then clears a key', async () => {
     chrome.runtime.sendMessage = vi.fn()
       .mockResolvedValueOnce({
