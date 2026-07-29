@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { browser } from 'wxt/browser';
 import {
   findProvider,
   translationOrigin,
   type AiAnnotateResult,
   type AiAnnotation,
+  type AiSettingsView,
   type ClearEnrichmentResult,
   type EnrichmentErrorCode,
   type EnrichmentSlot,
@@ -113,6 +114,21 @@ export function EnrichmentPanel(
 ) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [aiOrigin, setAiOrigin] = useState<string | null>(null);
+
+  // Loaded once on mount so `annotate` can call `ensureOrigin` synchronously
+  // from the click handler, the same way `translate` uses the fixed
+  // `translationOrigin`. Awaiting this round-trip inside the click handler
+  // instead would risk losing the transient user activation that
+  // `browser.permissions.request()` requires.
+  useEffect(() => {
+    void browser.runtime.sendMessage({ type: 'ai-settings' })
+      .then((result) => {
+        const descriptor = findProvider((result as AiSettingsView).provider);
+        if (descriptor) setAiOrigin(descriptor.origin);
+      })
+      .catch(() => {});
+  }, []);
 
   const run = async <T,>(action: () => Promise<T>): Promise<T | null> => {
     setBusy(true);
@@ -145,9 +161,16 @@ export function EnrichmentPanel(
   });
 
   const annotate = () => void run(async () => {
-    // The provider origin is resolved by the background from stored settings,
-    // so the panel asks for whichever provider hosts are configured. Requesting
-    // the settings first keeps the gesture-bound call in this component.
+    // The origin was resolved on mount from stored settings, so the request
+    // for it runs synchronously here, exactly like `translate` does with
+    // `translationOrigin`. If the settings load failed or has not resolved
+    // yet, fall through and let the background return
+    // HOST_PERMISSION_DENIED, which is surfaced the same way below.
+    if (aiOrigin && !await ensureOrigin(aiOrigin)) {
+      setError(failureMessages.HOST_PERMISSION_DENIED);
+      return;
+    }
+
     const result = await browser.runtime.sendMessage({
       type: 'ai-annotate-entry', entryId: entry.id,
     }) as AiAnnotateResult;
