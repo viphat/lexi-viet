@@ -590,4 +590,35 @@ describe('DashboardApp', () => {
 
     expect(screen.getByText('epsilon entry')).not.toBeNull();
   });
+
+  // Regression test for the fix that keyed the note/tags re-seeding effect on
+  // `selectedId` instead of `selected`. `selected` is recomputed via
+  // `entries.find(...)` on every render, so it gets a new object identity
+  // whenever `entries` changes for any reason -- including
+  // EnrichmentPanel's `onEntryChanged` rebuilding it after a successful
+  // translate/annotate call for the entry that is already selected. Keying
+  // on `selected` would re-run the effect and discard an unsaved draft.
+  it('keeps an unsaved note draft when an entries rebuild recomputes the selected entry', async () => {
+    chrome.permissions = {
+      contains: vi.fn().mockResolvedValue(true),
+      request: vi.fn().mockResolvedValue(true),
+    } as unknown as typeof chrome.permissions;
+    const translation = { text: 'tài khoản', detectedSourceLanguage: 'en', requestedAt: 1 };
+    installBasicRuntime({
+      extra: (request) => request.type === 'translate-entry'
+        ? { ok: true, translation }
+        : undefined,
+    });
+    const user = userEvent.setup();
+    render(<DashboardApp />);
+
+    const note = await screen.findByLabelText('Note');
+    await user.type(note, 'unsaved draft');
+    expect((note as HTMLTextAreaElement).value).toBe('unsaved draft');
+
+    await user.click(await screen.findByRole('button', { name: 'Translate' }));
+
+    expect(await screen.findByLabelText('Google translation')).not.toBeNull();
+    expect((screen.getByLabelText('Note') as HTMLTextAreaElement).value).toBe('unsaved draft');
+  });
 });
