@@ -435,8 +435,7 @@ describe('requestText', () => {
   });
 
   it('reports a transport failure as NETWORK_FAILED', async () => {
-    globalThis.fetch = vi.fn().mockRejectedValue(new TypeError('failed to fetch'))
-      as unknown as typeof fetch;
+    globalThis.fetch = vi.fn().mockRejectedValue(new TypeError('failed to fetch')) as unknown as typeof fetch;
 
     await expect(requestText({ url: 'https://example.com', method: 'GET' }))
       .resolves.toEqual({ ok: false, code: 'NETWORK_FAILED' });
@@ -660,8 +659,7 @@ describe('fetchTranslation', () => {
   });
 
   it('passes a transport failure through unchanged', async () => {
-    globalThis.fetch = vi.fn().mockRejectedValue(new TypeError('offline'))
-      as unknown as typeof fetch;
+    globalThis.fetch = vi.fn().mockRejectedValue(new TypeError('offline')) as unknown as typeof fetch;
 
     await expect(fetchTranslation('hello', 1))
       .resolves.toEqual({ ok: false, code: 'NETWORK_FAILED' });
@@ -1925,8 +1923,7 @@ Append to `tests/background.test.ts`, inside the existing `describe('handleReque
   it('releases the in-flight key after a failure so a retry is possible', async () => {
     await seedTranslatableWord();
     grantAllOrigins();
-    globalThis.fetch = vi.fn().mockRejectedValue(new TypeError('offline'))
-      as unknown as typeof fetch;
+    globalThis.fetch = vi.fn().mockRejectedValue(new TypeError('offline')) as unknown as typeof fetch;
 
     await expect(handleRequest({ type: 'translate-entry', entryId: 'word-t' }))
       .resolves.toEqual({ ok: false, code: 'NETWORK_FAILED' });
@@ -2000,8 +1997,7 @@ beforeEach(() => {
     contains: vi.fn().mockResolvedValue(false),
     request: vi.fn().mockResolvedValue(false),
   } as unknown as typeof chrome.permissions;
-  globalThis.fetch = vi.fn().mockRejectedValue(new Error('unexpected fetch'))
-    as unknown as typeof fetch;
+  globalThis.fetch = vi.fn().mockRejectedValue(new Error('unexpected fetch')) as unknown as typeof fetch;
 });
 ```
 
