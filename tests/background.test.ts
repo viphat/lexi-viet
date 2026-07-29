@@ -400,6 +400,31 @@ describe('handleRequest', () => {
     expect((init as RequestInit).body).toContain('We take it into account.');
   });
 
+  it('refuses an occupied AI slot without spending', async () => {
+    await seedTranslatableWord();
+    grantAllOrigins();
+    await handleRequest({ type: 'set-ai-key', key: 'sk-test' });
+    respondOnce(aiBody);
+
+    await handleRequest({ type: 'ai-annotate-entry', entryId: 'word-t' });
+
+    globalThis.fetch = vi.fn() as unknown as typeof fetch;
+    await expect(handleRequest({ type: 'ai-annotate-entry', entryId: 'word-t' }))
+      .resolves.toEqual({ ok: false, code: 'SLOT_OCCUPIED' });
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+
+  it('refuses an ungranted AI host without spending', async () => {
+    await seedTranslatableWord();
+    await handleRequest({ type: 'set-ai-key', key: 'sk-test' });
+    denyAllOrigins();
+    globalThis.fetch = vi.fn() as unknown as typeof fetch;
+
+    await expect(handleRequest({ type: 'ai-annotate-entry', entryId: 'word-t' }))
+      .resolves.toEqual({ ok: false, code: 'HOST_PERMISSION_DENIED' });
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+
   it('rejects a duplicate in-flight request for the same entry and slot', async () => {
     await seedTranslatableWord();
     grantAllOrigins();
