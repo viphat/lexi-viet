@@ -2,13 +2,15 @@ import { useState } from 'react';
 import { CollectionView } from './CollectionView';
 import { ReviewView } from './ReviewView';
 import { StatisticsView } from './StatisticsView';
+import { SettingsView } from './SettingsView';
 
-type DashboardTab = 'collection' | 'review' | 'statistics';
+type DashboardTab = 'collection' | 'review' | 'statistics' | 'settings';
 
 const tabs: Array<{ id: DashboardTab; label: string }> = [
   { id: 'collection', label: 'Collection' },
   { id: 'review', label: 'Review' },
   { id: 'statistics', label: 'Statistics' },
+  { id: 'settings', label: 'Settings' },
 ];
 
 export function DashboardApp() {
@@ -59,6 +61,14 @@ export function DashboardApp() {
         hidden={tab !== 'statistics'}
       >
         {tab === 'statistics' && <StatisticsView />}
+      </div>
+      <div
+        role="tabpanel"
+        id="panel-settings"
+        aria-labelledby="tab-settings"
+        hidden={tab !== 'settings'}
+      >
+        {tab === 'settings' && <SettingsView />}
       </div>
     </main>
   );

@@ -28,6 +28,9 @@ const wordCard = {
   text: 'take into account',
   note: 'Remember this one.',
   surrounding: '',
+  googleTranslation: '',
+  aiTranslation: '',
+  aiMeaning: '',
 };
 
 const wordCard2 = {
@@ -54,6 +57,9 @@ const clozeCard = {
   tokenEnd: 3,
   note: '',
   surrounding: '',
+  googleTranslation: '',
+  aiTranslation: '',
+  aiMeaning: '',
 };
 
 beforeEach(() => fakeBrowser.reset());
@@ -323,5 +329,41 @@ describe('ReviewView', () => {
 
     resolveGrade({ ok: true, card: { ...card, state: 'learning' } });
     await screen.findByText('Nothing is due right now.');
+  });
+
+  it('shows stored Vietnamese read-only on reveal, with no request buttons', async () => {
+    chrome.runtime.sendMessage = vi.fn().mockResolvedValue({
+      cards: [{
+        cardKind: 'word',
+        entryId: 'word-1',
+        card: {
+          state: 'new', due: 0, stability: 0, difficulty: 0, elapsedDays: 0,
+          scheduledDays: 0, learningSteps: 0, reps: 0, lapses: 0,
+        },
+        createdAt: 1,
+        text: 'account',
+        note: '',
+        surrounding: '',
+        googleTranslation: 'tài khoản',
+        aiTranslation: 'tài khoản (AI)',
+        aiMeaning: 'nghĩa tiếng Việt',
+      }],
+      dueCount: 0,
+      newAdmitted: 1,
+      newAllowanceRemaining: 19,
+      nextDue: null,
+    });
+    render(<ReviewView />);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Show answer' }));
+
+    // ReviewView deliberately prefers the AI translation over the Google one
+    // when both are present. `toContain('tài khoản')` would pass whether the
+    // AI or Google value rendered, since one is a prefix of the other; `toBe`
+    // actually asserts the preference.
+    expect(screen.getByLabelText('Translation').textContent).toBe('tài khoản (AI)');
+    expect(screen.getByLabelText('Meaning').textContent).toBe('nghĩa tiếng Việt');
+    expect(screen.queryByRole('button', { name: 'Translate' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Explain with AI' })).toBeNull();
   });
 });

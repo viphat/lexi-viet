@@ -180,3 +180,66 @@ blockquote { margin: .25rem 0; color: #3d4a60; }
   min-height: 1px;
   width: 100%;
 }
+
+.enrichment {
+  border-top: 1px solid #ddd;
+  padding-top: 0.75rem;
+}
+
+.enrichment-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.enrichment-detail {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0.75rem 0 0;
+}
+
+.enrichment-field dt {
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #666;
+}
+
+.enrichment-field dd {
+  margin: 0;
+}
+
+.settings-view {
+  display: grid;
+  gap: 0.5rem;
+  max-width: 30rem;
+}
+
+.settings-hint {
+  color: #57606a;
+  font-size: 0.85rem;
+  font-weight: 400;
+  margin: 0 0 0.5rem;
+}
+
+.settings-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.review-enrichment {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0.5rem 0;
+}
+
+.review-enrichment dt {
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #666;
+}
+
+.review-enrichment dd {
+  margin: 0;
+}

@@ -74,6 +74,15 @@ export interface WordQueueCard {
   text: string;
   note: string;
   surrounding: string;
+  /**
+   * Plain-value enrichment snapshots, never a reference into the stored entry.
+   * Only translation and meaning travel: that is what a learner needs at recall
+   * time, and it keeps the payload small on a large backlog. Full insight
+   * rendering stays in the Collection view.
+   */
+  googleTranslation: string;
+  aiTranslation: string;
+  aiMeaning: string;
 }
 
 export interface ClozeQueueCard {
@@ -87,6 +96,9 @@ export interface ClozeQueueCard {
   tokenEnd: number;
   note: string;
   surrounding: string;
+  googleTranslation: string;
+  aiTranslation: string;
+  aiMeaning: string;
 }
 
 export type ReviewQueueCard = WordQueueCard | ClozeQueueCard;

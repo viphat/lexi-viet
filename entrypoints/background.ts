@@ -1,10 +1,15 @@
 import { browser } from 'wxt/browser';
 import { readActiveSelection } from '../src/lib/active-selection';
+import { fetchAiAnnotation } from '../src/lib/ai';
 import { captureEntry } from '../src/lib/capture-service';
 import { lookupDictionary } from '../src/lib/dictionary';
 import {
   addCloze,
+  clearAiKey,
+  clearEnrichment,
   ensureDefaultDictionary,
+  getAiKey,
+  getAiSettings,
   getEntry,
   getActiveDictionary,
   getDictionaryStatus,
@@ -14,12 +19,26 @@ import {
   listEntries,
   listReviewLog,
   patchEntry,
+  readEnrichmentTarget,
   removeCloze,
   restoreDefaultDictionary,
+  saveAiKey,
+  saveAiSettings,
   saveReviewSettings,
+  writeAiAnnotation,
+  writeGoogleTranslation,
 } from '../src/lib/entry-store';
 import { playPronunciation } from '../src/lib/pronunciation';
 import { buildReviewQueue, deriveStatistics } from '../src/lib/review-queue';
+import { fetchTranslation } from '../src/lib/translate';
+import {
+  aiProviders,
+  findProvider,
+  translationOrigin,
+  type AiAnnotateResult,
+  type AiSettingsView,
+  type TranslateEntryResult,
+} from '../src/shared/enrichment';
 import type { LexiVietRequest } from '../src/shared/model';
 
 async function getWordEntry(entryId: string) {
@@ -27,6 +46,34 @@ async function getWordEntry(entryId: string) {
   if (!entry) return { ok: false as const, code: 'ENTRY_NOT_FOUND' as const };
   if (entry.kind !== 'word') return { ok: false as const, code: 'ENTRY_NOT_WORD' as const };
   return { ok: true as const, entry };
+}
+
+// Keyed `slot:entryId`. A learner double-clicking Translate must not be billed
+// twice, and the key is released on every outcome so a failure can be retried.
+const inFlight = new Set<string>();
+
+async function guarded<T>(key: string, busy: T, operation: () => Promise<T>): Promise<T> {
+  if (inFlight.has(key)) return busy;
+
+  inFlight.add(key);
+  try {
+    return await operation();
+  } finally {
+    inFlight.delete(key);
+  }
+}
+
+async function hasHostPermission(origin: string): Promise<boolean> {
+  try {
+    return await browser.permissions.contains({ origins: [`${origin}/*`] });
+  } catch {
+    return false;
+  }
+}
+
+async function aiSettingsView(): Promise<AiSettingsView> {
+  const [settings, key] = await Promise.all([getAiSettings(), getAiKey()]);
+  return { ...settings, keyConfigured: key !== '' };
 }
 
 export async function handleRequest(
@@ -97,6 +144,66 @@ export async function handleRequest(
       return getReviewSettings();
     case 'update-review-settings':
       return saveReviewSettings(request.dailyNewLimit);
+    case 'translate-entry':
+      return guarded<TranslateEntryResult>(
+        `google:${request.entryId}`,
+        { ok: false, code: 'REQUEST_IN_FLIGHT' },
+        async () => {
+          const target = await readEnrichmentTarget(request.entryId, 'google');
+          if (!target.ok) return target;
+
+          if (!await hasHostPermission(translationOrigin)) {
+            return { ok: false, code: 'HOST_PERMISSION_DENIED' };
+          }
+
+          const fetched = await fetchTranslation(target.text, Date.now());
+          if (!fetched.ok) return fetched;
+          return writeGoogleTranslation(request.entryId, fetched.translation);
+        },
+      );
+    case 'ai-annotate-entry':
+      return guarded<AiAnnotateResult>(
+        `ai:${request.entryId}`,
+        { ok: false, code: 'REQUEST_IN_FLIGHT' },
+        async () => {
+          const target = await readEnrichmentTarget(request.entryId, 'ai');
+          if (!target.ok) return target;
+
+          const key = await getAiKey();
+          if (!key) return { ok: false, code: 'AI_KEY_MISSING' };
+
+          const settings = await getAiSettings();
+          // `getAiSettings` already validated the provider; the fallback is only
+          // here so the descriptor is non-optional for the type checker.
+          const descriptor = findProvider(settings.provider) ?? aiProviders[0];
+
+          if (!await hasHostPermission(descriptor.origin)) {
+            return { ok: false, code: 'HOST_PERMISSION_DENIED' };
+          }
+
+          const fetched = await fetchAiAnnotation(
+            descriptor, settings.model, key, target.text, target.context, Date.now(),
+          );
+          if (!fetched.ok) return fetched;
+          return writeAiAnnotation(request.entryId, fetched.annotation);
+        },
+      );
+    case 'clear-enrichment':
+      return clearEnrichment(request.entryId, request.slot);
+    case 'ai-settings':
+      return aiSettingsView();
+    case 'update-ai-settings': {
+      const saved = await saveAiSettings(request.provider, request.model);
+      if (!saved) return { ok: false, code: 'INVALID_AI_SETTING' };
+      return { ok: true, settings: await aiSettingsView() };
+    }
+    case 'set-ai-key':
+      return await saveAiKey(request.key)
+        ? { ok: true }
+        : { ok: false, code: 'INVALID_AI_SETTING' };
+    case 'clear-ai-key':
+      await clearAiKey();
+      return { ok: true };
   }
 }
 

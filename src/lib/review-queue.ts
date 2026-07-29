@@ -13,6 +13,18 @@ import {
 import { ensureReviewCard } from './srs';
 import { tokenizeSentence } from './tokenize';
 
+function enrichmentSnapshot(entry: Entry): {
+  googleTranslation: string;
+  aiTranslation: string;
+  aiMeaning: string;
+} {
+  return {
+    googleTranslation: entry.googleTranslation?.text ?? '',
+    aiTranslation: entry.aiAnnotation?.translation ?? '',
+    aiMeaning: entry.aiAnnotation?.insight?.meaning ?? '',
+  };
+}
+
 export function localDayStart(now: number): number {
   const date = new Date(now);
   date.setHours(0, 0, 0, 0);
@@ -49,6 +61,7 @@ function activeCards(entries: Entry[], now: number): ReviewQueueCard[] {
         text: entry.text,
         note: entry.note,
         surrounding: entry.occurrences[0]?.surrounding ?? '',
+        ...enrichmentSnapshot(entry),
       });
       continue;
     }
@@ -69,6 +82,7 @@ function activeCards(entries: Entry[], now: number): ReviewQueueCard[] {
         tokenEnd: cloze.tokenEnd,
         note: entry.note,
         surrounding: entry.source.surrounding,
+        ...enrichmentSnapshot(entry),
       });
     }
   }
