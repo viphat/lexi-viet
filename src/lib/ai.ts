@@ -23,6 +23,13 @@ const systemPrompt = [
   'Every value must be a string.',
 ].join(' ');
 
+// The sequence that delimits the untrusted context block in the prompt below.
+// Untrusted page text that happens to contain this exact sequence must not be
+// able to close the block early, so every occurrence is neutralised before
+// interpolation (see `buildAiPrompt`).
+const blockDelimiter = '"""';
+const delimiterEscape = "'''";
+
 /**
  * The captured source context is included deliberately: explaining a word as it
  * appeared in the sentence the learner actually read is what distinguishes this
@@ -31,12 +38,21 @@ const systemPrompt = [
  * The context came from an arbitrary web page and is therefore untrusted input
  * to the model. The containment is at the render layer: every stored string is
  * shown as a plain React text node and can never execute, link, or navigate.
+ *
+ * The context is also untrusted with respect to the prompt itself: it is
+ * wrapped in a `"""` delimiter that the system prompt tells the model to treat
+ * as data, not instructions. Without escaping, page text containing `"""`
+ * could close that block early and have the remainder read as instructions.
+ * Every occurrence of the delimiter sequence inside the context is therefore
+ * replaced with a harmless substitute before interpolation, deterministically
+ * so this function stays pure and easy to test.
  */
 export function buildAiPrompt(text: string, context: string): string {
   const trimmed = context.trim();
-  return trimmed
-    ? `Item: ${text}\n\nContext where it was read:\n"""\n${trimmed}\n"""`
-    : `Item: ${text}`;
+  if (!trimmed) return `Item: ${text}`;
+
+  const sanitized = trimmed.replaceAll(blockDelimiter, delimiterEscape);
+  return `Item: ${text}\n\nContext where it was read:\n"""\n${sanitized}\n"""`;
 }
 
 export function stripCodeFence(content: string): string {
