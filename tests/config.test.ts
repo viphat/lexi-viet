@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import config from '../wxt.config';
+import { aiProviders, translationOrigin } from '../src/shared/enrichment';
 
 describe('WXT configuration', () => {
   it('keeps the required permission array unchanged', () => {
@@ -37,5 +38,22 @@ describe('WXT configuration', () => {
     ]);
     expect(optional.some((origin) => origin.startsWith('*://'))).toBe(false);
     expect(optional).not.toContain('<all_urls>');
+  });
+
+  it('keeps the manifest optional hosts in sync with the provider registry', () => {
+    const optional = (config.manifest as Record<string, unknown>)
+      ?.optional_host_permissions as string[];
+
+    const expectedProviderOrigins = aiProviders.map(
+      (provider) => `${provider.origin}/*`,
+    );
+
+    for (const origin of expectedProviderOrigins) {
+      expect(optional).toContain(origin);
+    }
+
+    expect(new Set(optional)).toEqual(
+      new Set([...expectedProviderOrigins, `${translationOrigin}/*`]),
+    );
   });
 });
