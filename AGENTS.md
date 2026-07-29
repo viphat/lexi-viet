@@ -53,8 +53,22 @@ These are not style preferences. Breaking one is a defect.
   `browser.runtime.sendMessage` is untrusted input. `isReviewQueue` and
   `isReviewStatistics` must establish every field their view reads, because the
   alternative is arithmetic on `undefined` in a component with no error boundary.
-- **No network code anywhere.** No `fetch`, no XHR, no host permissions, no
-  remote dictionary or speech service. Dictionary files and TTS are local only.
+- **`src/lib/net.ts` is the only module that calls `fetch`.** It owns request
+  timeout, abort, and the mapping from transport and HTTP outcomes to error
+  codes, and it returns a raw body string so response formats stay in
+  `translate.ts` and `ai.ts`. Every network request needs an explicit learner
+  click and a granted optional host permission. Dictionary data and TTS remain
+  local only: LexiViet never fetches dictionary data or speech.
+- **A network request must not be spendable by accident.** Slot occupancy,
+  entry existence, credential presence, permission grant, and input length are
+  all checked before the `fetch`, and `background.ts` holds an in-flight set
+  keyed by `slot:entryId` so a double-click cannot bill twice. There is no bulk
+  enrichment and no automatic call anywhere.
+- **The API key is never read back.** `ai-settings` returns
+  `keyConfigured: boolean`, never the value, and the key appears in no log line
+  or error message. It lives under its own `aiCredential` storage key so Phase 5
+  backup and Phase 6 sync can exclude it by an explicit allowlist — a denylist
+  would leak any credential a later phase adds.
 
 ## Permissions
 
@@ -65,13 +79,32 @@ The manifest permission array is exactly:
 ```
 
 Do not add a permission without the phase that needs it. There are no
-`host_permissions`. `tests/config.test.ts` asserts this and must keep doing so.
+`host_permissions`. Phase 4 added `optional_host_permissions`, which is exactly:
+
+```
+['https://api.deepseek.com/*', 'https://api.openai.com/*',
+ 'https://openrouter.ai/*', 'https://translate.googleapis.com/*']
+```
+
+Every origin is fixed. No wildcard pattern is permitted, because a provider
+origin always comes from the `aiProviders` registry and never from learner
+input. `tests/config.test.ts` asserts both arrays exactly and must keep doing so.
+
+`chrome.permissions.request()` needs a user gesture and is unavailable to a
+service worker, so it runs in the dashboard. That is the only privileged action
+UI code performs; it grants browser state, not persisted learner data.
 
 ## Untrusted content
 
-Imported dictionary entries, attribution, and licence text are untrusted. Render
-them as ordinary React text nodes only. Never use `dangerouslySetInnerHTML`, a
-Markdown renderer, linkification, or URL navigation for imported strings.
+Imported dictionary entries, attribution, licence text, translation output, and
+AI output are all untrusted. Render them as ordinary React text nodes only.
+Never use `dangerouslySetInnerHTML`, a Markdown renderer, linkification, or URL
+navigation for any of them.
+
+The AI prompt includes a captured page's `surrounding` text, so a hostile page
+can attempt to shape the reply. The blast radius is bounded to misleading stored
+text precisely because of the rendering rule above — that rule is the control,
+not a style preference.
 
 ## Conventions
 
@@ -109,7 +142,7 @@ data; users convert a local file with `scripts/convert-kaikki.mjs` and import it
 | Path | Responsibility |
 | --- | --- |
 | `entrypoints/background.ts` | Typed request routing and write initiator; reads the clock. |
-| `entrypoints/dashboard/` | Tabbed dashboard: Collection, Review, Statistics. |
+| `entrypoints/dashboard/` | Tabbed dashboard: Collection, Review, Statistics, Settings. |
 | `entrypoints/popup/` | Compact capture actions. Owns no persistence. |
 | `src/lib/entry-store.ts` | Sole storage accessor and serialized mutation queue. |
 | `src/lib/srs.ts` | Sole FSRS owner. |
@@ -117,5 +150,8 @@ data; users convert a local file with `scripts/convert-kaikki.mjs` and import it
 | `src/lib/cloze.ts` | Cloze geometry and span validation. |
 | `src/lib/review-queue.ts` | Queue assembly, new-card allowance, statistics. |
 | `src/lib/tokenize.ts` | Deterministic sentence tokenization. |
+| `src/lib/net.ts` | Sole `fetch` caller: timeout, abort, status-to-code mapping. |
+| `src/lib/translate.ts` | Google-compatible translation request and parsing. |
+| `src/lib/ai.ts` | OpenAI-compatible AI request, parsing, insight validation. |
 | `src/shared/` | Types shared across background, UI, and lib. |
 | `docs/superpowers/specs/`, `docs/superpowers/plans/` | Phase designs and implementation plans. |
