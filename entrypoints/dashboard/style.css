@@ -208,3 +208,21 @@ blockquote { margin: .25rem 0; color: #3d4a60; }
 .enrichment-field dd {
   margin: 0;
 }
+
+.settings-view {
+  display: grid;
+  gap: 0.5rem;
+  max-width: 30rem;
+}
+
+.settings-hint {
+  color: #57606a;
+  font-size: 0.85rem;
+  font-weight: 400;
+  margin: 0 0 0.5rem;
+}
+
+.settings-actions {
+  display: flex;
+  gap: 0.5rem;
+}

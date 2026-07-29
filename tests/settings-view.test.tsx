@@ -1,0 +1,135 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { fakeBrowser } from 'wxt/testing/fake-browser';
+import { SettingsView } from '../entrypoints/dashboard/SettingsView';
+
+beforeEach(() => {
+  fakeBrowser.reset();
+  chrome.permissions = {
+    contains: vi.fn().mockResolvedValue(true),
+    request: vi.fn().mockResolvedValue(true),
+  } as unknown as typeof chrome.permissions;
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+describe('SettingsView', () => {
+  it('loads the stored provider, model, and credential status', async () => {
+    chrome.runtime.sendMessage = vi.fn().mockResolvedValue({
+      provider: 'deepseek', model: 'deepseek-v4-flash', keyConfigured: true,
+    });
+    render(<SettingsView />);
+
+    expect((await screen.findByLabelText('Provider') as HTMLSelectElement).value)
+      .toBe('deepseek');
+    expect((screen.getByLabelText('Model') as HTMLInputElement).value)
+      .toBe('deepseek-v4-flash');
+    expect(screen.getByLabelText('Key status').textContent).toBe('Key configured');
+  });
+
+  it('never renders the key itself', async () => {
+    chrome.runtime.sendMessage = vi.fn().mockResolvedValue({
+      provider: 'openai', model: 'gpt-5.6-luna', keyConfigured: true,
+    });
+    render(<SettingsView />);
+    await screen.findByLabelText('Key status');
+
+    expect(document.body.textContent).not.toContain('sk-');
+    expect(screen.queryByDisplayValue(/^sk-/)).toBeNull();
+  });
+
+  it('saves a provider and model, requesting the provider host first', async () => {
+    chrome.runtime.sendMessage = vi.fn()
+      .mockResolvedValueOnce({
+        provider: 'openai', model: 'gpt-5.6-luna', keyConfigured: false,
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        settings: {
+          provider: 'openrouter', model: 'openai/gpt-5.6-luna', keyConfigured: false,
+        },
+      });
+    render(<SettingsView />);
+
+    await userEvent.selectOptions(await screen.findByLabelText('Provider'), 'openrouter');
+    const model = screen.getByLabelText('Model');
+    await userEvent.clear(model);
+    await userEvent.type(model, 'openai/gpt-5.6-luna');
+    await userEvent.click(screen.getByRole('button', { name: 'Save provider' }));
+
+    expect(chrome.permissions.request).toHaveBeenCalledWith({
+      origins: ['https://openrouter.ai/*'],
+    });
+    expect(chrome.runtime.sendMessage).toHaveBeenLastCalledWith({
+      type: 'update-ai-settings',
+      provider: 'openrouter',
+      model: 'openai/gpt-5.6-luna',
+    });
+    expect((await screen.findByRole('status')).textContent).toContain('Provider saved.');
+  });
+
+  it('reports an invalid model without saving', async () => {
+    chrome.runtime.sendMessage = vi.fn()
+      .mockResolvedValueOnce({
+        provider: 'openai', model: 'gpt-5.6-luna', keyConfigured: false,
+      })
+      .mockResolvedValueOnce({ ok: false, code: 'INVALID_AI_SETTING' });
+    render(<SettingsView />);
+
+    const model = await screen.findByLabelText('Model');
+    await userEvent.clear(model);
+    await userEvent.click(screen.getByRole('button', { name: 'Save provider' }));
+
+    expect((await screen.findByRole('alert')).textContent)
+      .toContain('Enter a model name.');
+  });
+
+  it('saves and then clears a key', async () => {
+    chrome.runtime.sendMessage = vi.fn()
+      .mockResolvedValueOnce({
+        provider: 'openai', model: 'gpt-5.6-luna', keyConfigured: false,
+      })
+      .mockResolvedValueOnce({ ok: true })
+      .mockResolvedValueOnce({ ok: true });
+    render(<SettingsView />);
+
+    const field = await screen.findByLabelText('API key');
+    await userEvent.type(field, 'sk-secret');
+    await userEvent.click(screen.getByRole('button', { name: 'Save key' }));
+
+    expect(chrome.runtime.sendMessage).toHaveBeenCalledWith({
+      type: 'set-ai-key', key: 'sk-secret',
+    });
+    expect((await screen.findByLabelText('Key status')).textContent)
+      .toBe('Key configured');
+    expect((field as HTMLInputElement).value).toBe('');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Remove key' }));
+
+    expect(chrome.runtime.sendMessage).toHaveBeenLastCalledWith({ type: 'clear-ai-key' });
+    expect((await screen.findByLabelText('Key status')).textContent)
+      .toBe('No key configured');
+  });
+
+  it('uses a password field so the key is not shoulder-surfed', async () => {
+    chrome.runtime.sendMessage = vi.fn().mockResolvedValue({
+      provider: 'openai', model: 'gpt-5.6-luna', keyConfigured: false,
+    });
+    render(<SettingsView />);
+
+    expect((await screen.findByLabelText('API key') as HTMLInputElement).type)
+      .toBe('password');
+  });
+
+  it('reports a load failure without crashing', async () => {
+    chrome.runtime.sendMessage = vi.fn().mockRejectedValue(new Error('closed'));
+    render(<SettingsView />);
+
+    expect((await screen.findByRole('alert')).textContent)
+      .toContain('Could not load settings.');
+  });
+});
