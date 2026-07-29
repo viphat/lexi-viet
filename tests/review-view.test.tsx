@@ -28,6 +28,9 @@ const wordCard = {
   text: 'take into account',
   note: 'Remember this one.',
   surrounding: '',
+  googleTranslation: '',
+  aiTranslation: '',
+  aiMeaning: '',
 };
 
 const wordCard2 = {
@@ -54,6 +57,9 @@ const clozeCard = {
   tokenEnd: 3,
   note: '',
   surrounding: '',
+  googleTranslation: '',
+  aiTranslation: '',
+  aiMeaning: '',
 };
 
 beforeEach(() => fakeBrowser.reset());
@@ -351,7 +357,11 @@ describe('ReviewView', () => {
 
     await userEvent.click(await screen.findByRole('button', { name: 'Show answer' }));
 
-    expect(screen.getByLabelText('Translation').textContent).toContain('tài khoản');
+    // ReviewView deliberately prefers the AI translation over the Google one
+    // when both are present. `toContain('tài khoản')` would pass whether the
+    // AI or Google value rendered, since one is a prefix of the other; `toBe`
+    // actually asserts the preference.
+    expect(screen.getByLabelText('Translation').textContent).toBe('tài khoản (AI)');
     expect(screen.getByLabelText('Meaning').textContent).toBe('nghĩa tiếng Việt');
     expect(screen.queryByRole('button', { name: 'Translate' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Explain with AI' })).toBeNull();

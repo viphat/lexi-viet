@@ -32,14 +32,21 @@ describe('SettingsView', () => {
   });
 
   it('never renders the key itself', async () => {
+    // The mocked reply carries a `key` field the real background response
+    // never would (AiSettingsView only ever exposes `keyConfigured`). If the
+    // component ever read `snapshot.key`, this is what would leak into the
+    // DOM; without it, rendering `snapshot.key` would just print `undefined`
+    // and this test would pass regardless of whether the boundary held.
     chrome.runtime.sendMessage = vi.fn().mockResolvedValue({
-      provider: 'openai', model: 'gpt-5.6-luna', keyConfigured: true,
+      provider: 'openai', model: 'gpt-5.6-luna', keyConfigured: true, key: 'sk-leaked-value',
     });
     render(<SettingsView />);
     await screen.findByLabelText('Key status');
 
-    expect(document.body.textContent).not.toContain('sk-');
-    expect(screen.queryByDisplayValue(/^sk-/)).toBeNull();
+    expect(document.body.textContent).not.toContain('sk-leaked-value');
+    for (const input of document.querySelectorAll('input')) {
+      expect((input as HTMLInputElement).value).not.toBe('sk-leaked-value');
+    }
   });
 
   it('saves a provider and model, requesting the provider host first', async () => {
