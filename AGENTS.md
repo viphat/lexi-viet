@@ -26,8 +26,9 @@ These are not style preferences. Breaking one is a defect.
   scheduling and review-state migration, and converts between the library's
   `Card` (snake_case, `Date`, numeric enum) and the JSON-safe persisted
   `ReviewCard` (epoch ms, lowercase string state) that survives storage.
-- **Pure modules take `now: number`.** `tokenize.ts`, `cloze.ts`, `srs.ts`, and
-  `review-queue.ts` never call `Date.now()`; the clock is read only in
+- **Modules that don't read the clock take `now: number`.** `tokenize.ts`, `cloze.ts`,
+  `srs.ts`, `review-queue.ts`, `translate.ts`, and `ai.ts` never call `Date.now()`. The
+  first four are pure; the last two perform network I/O. The clock is read only in
   background-side code: `entrypoints/background.ts`, `entry-store.ts`,
   `capture-service.ts`, and `source.ts`. This is what makes local-midnight and
   streak behavior deterministically testable.
