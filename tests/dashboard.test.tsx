@@ -23,6 +23,50 @@ const staleLookupResult = {
   senses: [{ meanings: ['stale meaning'] }],
 };
 
+// Fixtures for Vietnamese collection search: a learner remembers the
+// Vietnamese meaning but not the English word, so search must also match
+// against stored enrichment, not just `text`/`note`/`tags`/source fields.
+const googleMatchEntry = {
+  ...wordEntry,
+  id: 'v-google', text: 'alpha entry', normalized: 'alpha entry', tags: [],
+  googleTranslation: { text: 'táo tàu', detectedSourceLanguage: 'en', requestedAt: 1 },
+};
+
+const aiTranslationMatchEntry = {
+  ...wordEntry,
+  id: 'v-ai-translation', text: 'beta entry', normalized: 'beta entry', tags: [],
+  aiAnnotation: {
+    translation: 'táo tàu', insight: null, rawText: '',
+    provider: 'openai' as const, model: 'gpt-5.6-luna', requestedAt: 1,
+  },
+};
+
+const aiMeaningMatchEntry = {
+  ...wordEntry,
+  id: 'v-ai-meaning', text: 'gamma entry', normalized: 'gamma entry', tags: [],
+  aiAnnotation: {
+    translation: '',
+    insight: {
+      meaning: 'táo tàu nghĩa là gì', partOfSpeech: '', usage: '', example: '', exampleTranslation: '',
+    },
+    rawText: '', provider: 'openai' as const, model: 'gpt-5.6-luna', requestedAt: 1,
+  },
+};
+
+const aiRawTextOnlyEntry = {
+  ...wordEntry,
+  id: 'v-ai-rawtext', text: 'delta entry', normalized: 'delta entry', tags: [],
+  aiAnnotation: {
+    translation: '', insight: null, rawText: 'táo tàu',
+    provider: 'openai' as const, model: 'gpt-5.6-luna', requestedAt: 1,
+  },
+};
+
+const noEnrichmentEntry = {
+  ...wordEntry,
+  id: 'v-none', text: 'epsilon entry', normalized: 'epsilon entry', tags: [],
+};
+
 const sentenceEntry = {
   id: 's1', kind: 'sentence' as const, text: 'Sentence text for later.',
   note: '', tags: [], status: 'inbox' as const, createdAt: 1, updatedAt: 1,
@@ -488,5 +532,62 @@ describe('DashboardApp', () => {
     await user.click(screen.getByRole('tab', { name: 'Collection' }));
 
     expect((screen.getByLabelText('Search') as HTMLInputElement).value).toBe('account');
+  });
+
+  it('finds an entry via its Google translation when searching in Vietnamese', async () => {
+    installBasicRuntime({ entries: [googleMatchEntry, noEnrichmentEntry] });
+    const user = userEvent.setup();
+    render(<DashboardApp />);
+
+    await user.type(await screen.findByLabelText('Search'), 'táo tàu');
+
+    expect(screen.getByText('alpha entry')).not.toBeNull();
+    expect(screen.queryByText('epsilon entry')).toBeNull();
+  });
+
+  it('finds an entry via its AI translation when searching in Vietnamese', async () => {
+    installBasicRuntime({ entries: [aiTranslationMatchEntry, noEnrichmentEntry] });
+    const user = userEvent.setup();
+    render(<DashboardApp />);
+
+    await user.type(await screen.findByLabelText('Search'), 'táo tàu');
+
+    expect(screen.getByText('beta entry')).not.toBeNull();
+    expect(screen.queryByText('epsilon entry')).toBeNull();
+  });
+
+  it('finds an entry via its AI insight meaning when searching in Vietnamese', async () => {
+    installBasicRuntime({ entries: [aiMeaningMatchEntry, noEnrichmentEntry] });
+    const user = userEvent.setup();
+    render(<DashboardApp />);
+
+    await user.type(await screen.findByLabelText('Search'), 'táo tàu');
+
+    expect(screen.getByText('gamma entry')).not.toBeNull();
+    expect(screen.queryByText('epsilon entry')).toBeNull();
+  });
+
+  // Deliberate spec decision: `aiAnnotation.rawText` is unstructured output of
+  // unknown language from the provider and must not be searchable as
+  // Vietnamese. This guards against that exclusion being "helpfully" reverted.
+  it('does not find an entry via its unstructured AI rawText reply', async () => {
+    installBasicRuntime({ entries: [aiRawTextOnlyEntry] });
+    const user = userEvent.setup();
+    render(<DashboardApp />);
+
+    await user.type(await screen.findByLabelText('Search'), 'táo tàu');
+
+    expect(screen.queryByText('delta entry')).toBeNull();
+    expect(screen.getByText('No entries match these filters.')).not.toBeNull();
+  });
+
+  it('searches without breaking on an entry with no enrichment at all', async () => {
+    installBasicRuntime({ entries: [noEnrichmentEntry] });
+    const user = userEvent.setup();
+    render(<DashboardApp />);
+
+    await user.type(await screen.findByLabelText('Search'), 'epsilon');
+
+    expect(screen.getByText('epsilon entry')).not.toBeNull();
   });
 });
