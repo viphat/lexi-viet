@@ -8,6 +8,7 @@ import type {
 import type { Entry, PatchEntryInput, PronunciationResult } from '../../src/shared/model';
 import { ClozeEditor } from './ClozeEditor';
 import { DictionaryPanel, LookupDetail, type DictionaryFeedback } from './DictionaryPanel';
+import { EnrichmentPanel } from './EnrichmentPanel';
 
 type KindFilter = 'all' | Entry['kind'];
 type StatusFilter = 'all' | Entry['status'];
@@ -22,10 +23,24 @@ function sourceFields(entry: Entry): string[] {
   ]);
 }
 
+// A learner who remembers the Vietnamese meaning but not the English word can
+// search for it, which is the more common direction for this audience.
+function vietnameseFields(entry: Entry): string[] {
+  return [
+    entry.googleTranslation?.text ?? '',
+    entry.aiAnnotation?.translation ?? '',
+    entry.aiAnnotation?.insight?.meaning ?? '',
+  ];
+}
+
 function matchesEntry(entry: Entry, query: string): boolean {
-  const haystack = [entry.text, entry.note, ...entry.tags, ...sourceFields(entry)]
-    .join(' ')
-    .toLocaleLowerCase();
+  const haystack = [
+    entry.text,
+    entry.note,
+    ...entry.tags,
+    ...sourceFields(entry),
+    ...vietnameseFields(entry),
+  ].join(' ').toLocaleLowerCase();
   return haystack.includes(query.toLocaleLowerCase());
 }
 
@@ -258,6 +273,12 @@ export function CollectionView() {
               </div>
               <h3>Source</h3>
               <SourceList entry={selected} />
+              <EnrichmentPanel
+                key={selected.id}
+                entry={selected}
+                onEntryChanged={(next) => setEntries((current) =>
+                  current.map((item) => item.id === next.id ? next : item))}
+              />
               {selected.kind === 'sentence' && (
                 <ClozeEditor
                   key={selected.id}
