@@ -107,6 +107,28 @@ describe('SettingsView', () => {
     );
   });
 
+  it('reverts the provider dropdown to storage when a host grant is declined', async () => {
+    chrome.runtime.sendMessage = vi.fn().mockResolvedValue({
+      provider: 'openai', model: 'gpt-5.6-luna', keyConfigured: false,
+    });
+    chrome.permissions.request = vi.fn().mockResolvedValue(false);
+    render(<SettingsView />);
+
+    await userEvent.selectOptions(await screen.findByLabelText('Provider'), 'deepseek');
+    const model = screen.getByLabelText('Model');
+    await userEvent.clear(model);
+    await userEvent.type(model, 'deepseek-v4-flash');
+    await userEvent.click(screen.getByRole('button', { name: 'Save provider' }));
+
+    expect((await screen.findByRole('alert')).textContent)
+      .toContain('Permission for that provider was not granted.');
+    expect((screen.getByLabelText('Provider') as HTMLSelectElement).value).toBe('openai');
+    expect((screen.getByLabelText('Model') as HTMLInputElement).value).toBe('gpt-5.6-luna');
+    expect(chrome.runtime.sendMessage).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'update-ai-settings' }),
+    );
+  });
+
   it('saves and then clears a key', async () => {
     chrome.runtime.sendMessage = vi.fn()
       .mockResolvedValueOnce({

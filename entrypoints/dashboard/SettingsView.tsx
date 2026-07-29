@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { browser } from 'wxt/browser';
 import {
   aiProviders,
@@ -19,8 +19,13 @@ export function SettingsView() {
   const [keyConfigured, setKeyConfigured] = useState(false);
   const [key, setKey] = useState('');
   const [feedback, setFeedback] = useState<Feedback | null>(null);
+  // The last snapshot known to match storage, so a declined or failed
+  // permission grant can put the form back in sync with it instead of
+  // leaving the dropdown showing a provider that was never saved.
+  const lastKnownGood = useRef<AiSettingsSnapshot | null>(null);
 
   const apply = (snapshot: AiSettingsSnapshot) => {
+    lastKnownGood.current = snapshot;
     setProvider(snapshot.provider);
     setModel(snapshot.model);
     setKeyConfigured(snapshot.keyConfigured);
@@ -54,10 +59,12 @@ export function SettingsView() {
       // from the click handler, which is why it lives in UI code.
       const granted = await browser.permissions.request({ origins });
       if (!granted) {
+        if (lastKnownGood.current) apply(lastKnownGood.current);
         setFeedback({ kind: 'error', message: providerPermissionDeniedMessage });
         return;
       }
     } catch {
+      if (lastKnownGood.current) apply(lastKnownGood.current);
       setFeedback({ kind: 'error', message: providerPermissionDeniedMessage });
       return;
     }
