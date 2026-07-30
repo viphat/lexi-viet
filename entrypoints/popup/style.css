@@ -10,4 +10,7 @@ button:focus-visible { outline: 3px solid #0b70d1; outline-offset: 2px; }
 .popup-shell h1, .popup-shell p { margin: 0; }
 .popup-shell > p:not([role]) { color: #53627a; }
 .actions { display: grid; gap: .6rem; }
-@media (max-width: 320px) { body { min-width: 0; } .popup-shell { padding: .75rem; } }
+/* No max-width breakpoint here: Chrome sizes the popup window to fit this
+   document, so the viewport is the 18rem the rule above asks for. A
+   `max-width: 320px` block would fire at that own width and reset the minimum,
+   collapsing the popup to its ~145px min-content width. */
