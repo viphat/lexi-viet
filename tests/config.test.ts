@@ -8,7 +8,7 @@ describe('WXT configuration', () => {
       'Capture English vocabulary from web reading context.',
     );
     expect(config.manifest?.permissions).toEqual([
-      'activeTab', 'contextMenus', 'scripting', 'storage', 'tts',
+      'activeTab', 'contextMenus', 'scripting', 'storage', 'tts', 'unlimitedStorage',
     ]);
     expect(config.manifest?.commands).toMatchObject({
       'capture-word': expect.any(Object),
@@ -18,7 +18,7 @@ describe('WXT configuration', () => {
 
   it('introduces no new required permission for translation or AI', () => {
     expect(config.manifest?.permissions).toEqual([
-      'activeTab', 'contextMenus', 'scripting', 'storage', 'tts',
+      'activeTab', 'contextMenus', 'scripting', 'storage', 'tts', 'unlimitedStorage',
     ]);
     expect(config.manifest?.permissions).not.toContain('alarms');
     expect(config.manifest?.permissions).not.toContain('notifications');

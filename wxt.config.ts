@@ -5,7 +5,13 @@ export default defineConfig({
   manifest: {
     name: 'LexiViet',
     description: 'Capture English vocabulary from web reading context.',
-    permissions: ['activeTab', 'contextMenus', 'scripting', 'storage', 'tts'],
+    // `unlimitedStorage` lifts the 10MB local-storage quota. A full Kaikki
+    // Vietnamese-Wiktionary conversion builds a ~28MB index, so without it
+    // every real dictionary import fails on the write. It grants no host access
+    // and reads no data.
+    permissions: [
+      'activeTab', 'contextMenus', 'scripting', 'storage', 'tts', 'unlimitedStorage',
+    ],
     optional_host_permissions: [
       'https://api.deepseek.com/*',
       'https://api.openai.com/*',

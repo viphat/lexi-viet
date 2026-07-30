@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DashboardApp } from '../entrypoints/dashboard/App';
@@ -120,6 +120,19 @@ function installBasicRuntime(options?: {
   });
 }
 
+/**
+ * Scopes a query to the entry list.
+ *
+ * The selected entry's text renders in both the list and the detail-pane
+ * heading, so an unscoped `getByText(entry.text)` is ambiguous. Filter tests
+ * mean "this entry is in the filtered list", which is what this asserts —
+ * unscoped queries would also be satisfied by the detail pane, which keeps
+ * showing the selected entry even when the filter excludes it.
+ */
+async function entryList() {
+  return within(await screen.findByRole('region', { name: 'Entries' }));
+}
+
 function deferred<T>() {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((resolvePromise) => {
@@ -143,7 +156,7 @@ describe('DashboardApp', () => {
     const user = userEvent.setup();
     render(<DashboardApp />);
 
-    expect(await screen.findByText('running account')).not.toBeNull();
+    expect((await entryList()).getByText('running account')).not.toBeNull();
     await user.click(screen.getByRole('button', { name: /archive/i }));
 
     expect(sendMessage).toHaveBeenCalledWith({
@@ -505,6 +518,74 @@ describe('DashboardApp', () => {
     expect(sendMessage).toHaveBeenCalledWith({ type: 'lookup-dictionary', entryId: 'w1' });
   });
 
+  // The licensing gate keeps LexiViet from bundling or fetching dictionary
+  // data, which left a fresh install with no answer to "where do I get one?".
+  // An outbound link to the upstream project is the answer: the learner
+  // obtains the extract under upstream terms and converts it locally, so
+  // LexiViet still redistributes and requests nothing.
+  it('points to the upstream dictionary source without offering data for download', async () => {
+    installBasicRuntime({ status: { available: false } });
+    render(<DashboardApp />);
+
+    const link = await screen.findByRole('link', { name: /kaikki/i });
+    // The Vietnamese Wiktionary edition, not the English one: convert-kaikki.mjs
+    // keeps `lang_code === 'en'` records, and only in this edition do those
+    // carry Vietnamese glosses. The English edition would convert without error
+    // into an English-defined dictionary — silently useless.
+    expect(link.getAttribute('href')).toBe('https://kaikki.org/viwiktionary/');
+    // An extension page opening an outbound tab must not leak its URL.
+    expect(link.getAttribute('rel')).toContain('noreferrer');
+    expect(link.getAttribute('target')).toBe('_blank');
+
+    // The converter, not a download, is what makes an extract importable.
+    expect(screen.getByText(/convert-kaikki\.mjs/)).not.toBeNull();
+  });
+
+  // FVDP has no link on purpose: its data redistribution terms are unresolved
+  // (third_party/fvdp/NOTICE.md) and no verified primary project page hosts it.
+  it('offers no link that serves dictionary data straight from a host', async () => {
+    installBasicRuntime({ status: { available: false } });
+    render(<DashboardApp />);
+
+    await screen.findByRole('link', { name: /kaikki/i });
+    const hrefs = screen.getAllByRole('link').map((link) => link.getAttribute('href') ?? '');
+
+    expect(hrefs.filter((href) => /\.(zip|jsonl|json|jar|gz|tar)(\?|$)/i.test(href))).toEqual([]);
+    expect(hrefs.filter((href) => /sourceforge\.net/i.test(href))).toEqual([]);
+  });
+
+  // `kind · status` belongs to the list item, which sits beside the pane and
+  // already carries it for every entry. Repeating it verbatim in the detail
+  // heading told the learner nothing they were not already looking at, and the
+  // Archive/Restore button label already reflects the status.
+  it('does not repeat the list item subtitle in the detail pane', async () => {
+    installBasicRuntime({ entries: [wordEntry] });
+    render(<DashboardApp />);
+
+    expect(await screen.findByRole('heading', { level: 2, name: 'running account' })).toBeTruthy();
+    expect((await entryList()).getByText('word · inbox')).not.toBeNull();
+    expect(screen.getAllByText('word · inbox')).toHaveLength(1);
+  });
+
+  // The detail pane heading is the only place a word entry's own text can
+  // appear: the list shows it, but the pane itself renders source context,
+  // enrichment, and lookup actions — never `text`. A static label there leaves
+  // the learner reading a definition with no confirmation of which word it is
+  // for, and tells the `aria-live` region nothing when the selection changes.
+  it('names the detail pane after the selected entry, not a static label', async () => {
+    installBasicRuntime({ entries: [wordEntry, secondWordEntry] });
+    const user = userEvent.setup();
+    render(<DashboardApp />);
+
+    expect(await screen.findByRole('heading', { level: 2, name: 'running account' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Selected entry' })).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: /second word/ }));
+
+    expect(await screen.findByRole('heading', { level: 2, name: 'second word' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { level: 2, name: 'running account' })).toBeNull();
+  });
+
   it('shows Collection first and switches to the Review and Statistics tabs', async () => {
     chrome.runtime.sendMessage = vi.fn().mockResolvedValue([]);
     const user = userEvent.setup();
@@ -541,8 +622,9 @@ describe('DashboardApp', () => {
 
     await user.type(await screen.findByLabelText('Search'), 'táo tàu');
 
-    expect(screen.getByText('alpha entry')).not.toBeNull();
-    expect(screen.queryByText('epsilon entry')).toBeNull();
+    const list = await entryList();
+    expect(list.getByText('alpha entry')).not.toBeNull();
+    expect(list.queryByText('epsilon entry')).toBeNull();
   });
 
   it('finds an entry via its AI translation when searching in Vietnamese', async () => {
@@ -552,8 +634,9 @@ describe('DashboardApp', () => {
 
     await user.type(await screen.findByLabelText('Search'), 'táo tàu');
 
-    expect(screen.getByText('beta entry')).not.toBeNull();
-    expect(screen.queryByText('epsilon entry')).toBeNull();
+    const list = await entryList();
+    expect(list.getByText('beta entry')).not.toBeNull();
+    expect(list.queryByText('epsilon entry')).toBeNull();
   });
 
   it('finds an entry via its AI insight meaning when searching in Vietnamese', async () => {
@@ -563,8 +646,9 @@ describe('DashboardApp', () => {
 
     await user.type(await screen.findByLabelText('Search'), 'táo tàu');
 
-    expect(screen.getByText('gamma entry')).not.toBeNull();
-    expect(screen.queryByText('epsilon entry')).toBeNull();
+    const list = await entryList();
+    expect(list.getByText('gamma entry')).not.toBeNull();
+    expect(list.queryByText('epsilon entry')).toBeNull();
   });
 
   // Deliberate spec decision: `aiAnnotation.rawText` is unstructured output of
@@ -577,8 +661,9 @@ describe('DashboardApp', () => {
 
     await user.type(await screen.findByLabelText('Search'), 'táo tàu');
 
-    expect(screen.queryByText('delta entry')).toBeNull();
-    expect(screen.getByText('No entries match these filters.')).not.toBeNull();
+    const list = await entryList();
+    expect(list.queryByText('delta entry')).toBeNull();
+    expect(list.getByText('No entries match these filters.')).not.toBeNull();
   });
 
   it('searches without breaking on an entry with no enrichment at all', async () => {
@@ -588,7 +673,7 @@ describe('DashboardApp', () => {
 
     await user.type(await screen.findByLabelText('Search'), 'epsilon');
 
-    expect(screen.getByText('epsilon entry')).not.toBeNull();
+    expect((await entryList()).getByText('epsilon entry')).not.toBeNull();
   });
 
   // Regression test for the fix that keyed the note/tags re-seeding effect on

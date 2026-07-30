@@ -41,7 +41,14 @@ export type DictionaryImportErrorCode =
   | 'INVALID_JSON'
   | 'UNSUPPORTED_DOCUMENT'
   | 'INVALID_ENTRY'
-  | 'DUPLICATE_KEY';
+  | 'DUPLICATE_KEY'
+  /**
+   * The document parsed but could not be persisted. A real Kaikki conversion
+   * builds a ~28MB index, so size is the likely cause even with
+   * `unlimitedStorage` granted. Reported as a code rather than left to reject,
+   * because a bare rejection reaches the UI as an uninterpretable catch-all.
+   */
+  | 'STORAGE_FAILED';
 
 export type DictionaryImportResult =
   | { ok: true; document: DictionaryDocumentV1 }

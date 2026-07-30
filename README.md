@@ -62,7 +62,9 @@ npm run build
 | 5–6 | Export/backup, encrypted folder sync (not yet built) |
 
 The required permission set is exactly `activeTab`, `contextMenus`, `scripting`,
-`storage`, and `tts`, and there are no `host_permissions`. Phase 4 added four
+`storage`, `tts`, and `unlimitedStorage`, and there are no `host_permissions`.
+`unlimitedStorage` lifts the 10MB local-storage quota, which a full imported
+dictionary (~28MB as stored) exceeds; it grants no host access. Phase 4 added four
 **optional** host permissions, which Chrome does not grant until you accept a
 prompt:
 
@@ -99,8 +101,19 @@ default dictionary is unavailable until you import one.
 ### Convert a local Kaikki extract
 
 Users obtain the raw Kaikki Vietnamese-Wiktionary JSONL extract outside
-LexiViet and keep it as a local file. From the repository root, convert that
-file with the local Node.js tool:
+LexiViet and keep it as a local file. The dashboard's dictionary panel links to
+<https://kaikki.org/viwiktionary/> under **Where to get a dictionary** so the
+extract is findable; LexiViet only points at the project page and never serves,
+fetches, or links a dictionary data file.
+
+Use the **Vietnamese** Wiktionary edition and its **Tiếng Anh** (English)
+section. The converter keeps records whose `lang_code` is `en`, which carry
+Vietnamese glosses only in that edition. The English edition
+(`kaikki.org/dictionary/`) also has `lang_code: en` records, so it converts
+without error into an English-defined dictionary that is useless here — a silent
+wrong result, not a failure you would notice.
+
+From the repository root, convert that file with the local Node.js tool:
 
 ```bash
 node scripts/convert-kaikki.mjs --input /path/to/viwiktionary.jsonl --output /path/to/kaikki-en-vi-v1.json
@@ -121,11 +134,18 @@ file's dump date and attribution information.
 
 Selecting a saved word or phrase offers **Play pronunciation**, which speaks the
 saved English text through Chrome's local text-to-speech. LexiViet chooses a named
-English voice that is not remote and belongs to an identified speech engine, and
-passes both the voice name and its extension id so a duplicate voice name cannot
-resolve to a different engine. If no fully identified local voice is available,
-pronunciation reports itself unavailable rather than falling back to a network
-voice. No audio is recorded, cached, or stored.
+English voice that is not remote, preferring one that identifies its speech engine
+so it can pass the extension id alongside the voice name and a duplicate voice
+name cannot resolve to a different engine.
+
+An identified engine is a preference, not a requirement. `extensionId` is the id
+of the *extension* providing a voice, so voices from the operating system's own
+speech engine have none — which is every voice Chrome reports on macOS and
+Windows. Requiring one made pronunciation permanently unavailable on those
+platforms, so a native voice is accepted and Chrome resolves it by name. Remote
+voices are still refused: if only network voices exist, pronunciation reports
+itself unavailable rather than falling back to one. No audio is recorded, cached,
+or stored.
 
 ## Phase 1 scope
 

@@ -265,10 +265,7 @@ export function CollectionView() {
           {selected ? (
             <>
               <div className="detail-heading">
-                <div>
-                  <p>{selected.kind} · {selected.status}</p>
-                  <h2>Selected entry</h2>
-                </div>
+                <h2>{selected.text}</h2>
                 <button
                   type="button"
                   onClick={() => void patch({ id: selected.id, status: selected.status === 'inbox' ? 'archived' : 'inbox' })}

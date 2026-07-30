@@ -68,6 +68,24 @@ describe('entry store', () => {
     expect((await listEntries()).map((entry) => entry.id)).toEqual(['a', 'b']);
   });
 
+  // A failing dictionary write used to surface as "Could not import the
+  // selected dictionary." — the dashboard's catch-all, indistinguishable from a
+  // messaging fault. A real Kaikki conversion builds a ~28MB index, which is why
+  // this path gets hit at all, so it reports a code the UI can explain. The
+  // quota itself is lifted by `unlimitedStorage`; this covers the write failing
+  // anyway, and asserts the failure leaves no dictionary behind.
+  it('reports a failed dictionary write instead of throwing past the caller', async () => {
+    const set = vi.spyOn(chrome.storage.local, 'set')
+      .mockRejectedValueOnce(new Error('QUOTA_BYTES quota exceeded'));
+
+    await expect(importDictionary(validImportText))
+      .resolves.toEqual({ ok: false, code: 'STORAGE_FAILED' });
+
+    expect(set).toHaveBeenCalledTimes(1);
+    await expect(getActiveDictionary()).resolves.toBeUndefined();
+    await expect(getDictionaryStatus()).resolves.toEqual({ available: false });
+  });
+
   it('stores an imported dictionary and exposes its active status', async () => {
     await expect(importDictionary(validImportText)).resolves.toMatchObject({
       ok: true,

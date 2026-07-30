@@ -76,11 +76,17 @@ These are not style preferences. Breaking one is a defect.
 The manifest permission array is exactly:
 
 ```
-['activeTab', 'contextMenus', 'scripting', 'storage', 'tts']
+['activeTab', 'contextMenus', 'scripting', 'storage', 'tts', 'unlimitedStorage']
 ```
 
 Do not add a permission without the phase that needs it. There are no
-`host_permissions`. Phase 4 added `optional_host_permissions`, which is exactly:
+`host_permissions`.
+
+`unlimitedStorage` exists for one reason: a full Kaikki Vietnamese-Wiktionary
+conversion builds a **~28MB** index, and the default local-storage quota is
+10MB, so every real dictionary import failed on the write. It grants no host
+access and reads nothing. If dictionary storage ever moves off the local storage
+area, this permission should go with it. Phase 4 added `optional_host_permissions`, which is exactly:
 
 ```
 ['https://api.deepseek.com/*', 'https://api.openai.com/*',
@@ -135,8 +141,21 @@ data redistribution licence is unresolved, so `loadDefaultDictionary` returns
 approved. The record is in `third_party/fvdp/NOTICE.md`.
 
 Kaikki-derived dictionaries carry CC BY-SA 4.0 attribution and share-alike
-obligations. The extension must never offer a download link or fetch dictionary
-data; users convert a local file with `scripts/convert-kaikki.mjs` and import it.
+obligations. The extension must never **serve or fetch** dictionary data: it
+bundles none, requests none, and links to no data file. Users obtain an extract
+from upstream under upstream terms, convert a local file with
+`scripts/convert-kaikki.mjs`, and import it.
+
+An outbound link to an upstream *project page* is permitted, and
+`DictionarySources` in `entrypoints/dashboard/DictionaryPanel.tsx` is the only
+place that carries one. Without it the panel reports that lookup is unavailable
+and offers no way to resolve it. The boundary is what the URL returns: a page
+describing dictionaries is a source pointer, a `.jsonl`/`.zip`/`.json` archive is
+redistribution by referral. `tests/dashboard.test.tsx` asserts the rendered
+hrefs hold that line, so it is checked, not just documented.
+
+FVDP gets no link. Its data terms are unresolved and no verified primary project
+page hosts the data, so there is no honest link to give.
 
 ## Where things live
 

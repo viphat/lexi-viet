@@ -6,7 +6,7 @@ button { cursor: pointer; }
 button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, a:focus-visible { outline: 3px solid #0b70d1; outline-offset: 2px; }
 .dashboard-shell { max-width: 1100px; margin: 0 auto; padding: 2rem; }
 header h1, header p { margin: 0; }
-header p, small, .detail-heading p { color: #53627a; }
+header p, small { color: #53627a; }
 .filters { display: grid; grid-template-columns: minmax(14rem, 2fr) repeat(3, minmax(9rem, 1fr)); gap: 1rem; margin: 1.5rem 0; }
 label { display: grid; gap: .35rem; font-weight: 600; }
 input, select, textarea { width: 100%; border: 1px solid #aeb9cc; border-radius: .4rem; background: white; padding: .55rem .65rem; color: inherit; }
@@ -23,11 +23,18 @@ button:hover { background: #174d86; }
 .dictionary-status div { display: grid; grid-template-columns: 6rem 1fr; gap: .75rem; }
 .dictionary-status dt { color: #53627a; font-weight: 600; }
 .dictionary-status dd { margin: 0; overflow-wrap: anywhere; }
+.dictionary-sources { border-top: 1px solid #d5dcea; margin-top: 1rem; padding-top: .75rem; }
+.dictionary-sources h3 { margin: 0 0 .35rem; font-size: 1rem; }
+.dictionary-sources p { margin: 0 0 .35rem; }
+.dictionary-sources p:last-child { margin-bottom: 0; }
+.dictionary-sources a { color: #174d86; overflow-wrap: anywhere; }
+.dictionary-sources code { background: #eef2f9; border-radius: .25rem; padding: .05rem .3rem; overflow-wrap: anywhere; }
+.dictionary-sources-licence { color: #53627a; font-size: .875rem; }
 .entry-list ul, .source-list { display: grid; gap: .5rem; padding: 0; margin: 0; list-style: none; }
 .entry-list button { display: grid; width: 100%; gap: .2rem; border-color: #d5dcea; background: white; color: inherit; text-align: left; }
 .entry-list button.selected, .entry-list button:hover { border-color: #1d5fa7; background: #e9f2fd; }
 .detail-heading { display: flex; justify-content: space-between; gap: 1rem; align-items: flex-start; }
-.detail-heading h2, .detail-heading p { margin: 0; }
+.detail-heading h2 { margin: 0; }
 .entry-detail h3 { margin-top: 1.5rem; }
 .entry-detail > button { margin: .6rem 0 1rem; }
 .dictionary-lookup { border-block: 1px solid #d5dcea; margin: 1.5rem 0; padding: 0 0 1rem; }

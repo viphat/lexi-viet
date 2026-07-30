@@ -119,7 +119,15 @@ export function importDictionary(text: string): Promise<DictionaryImportRuntimeR
 
   const activeDictionary = buildDictionaryIndex(parsed.document, 'imported', Date.now());
   return enqueue(async () => {
-    await browser.storage.local.set({ activeDictionary });
+    // A dictionary is the one import large enough to fail the write on size, and
+    // a bare rejection reaches the dashboard as its generic catch-all. Convert
+    // it to a code the UI can explain. `set` is atomic, so a rejection has
+    // written nothing and there is no partial state to undo.
+    try {
+      await browser.storage.local.set({ activeDictionary });
+    } catch {
+      return { ok: false, code: 'STORAGE_FAILED' };
+    }
     return { ok: true, status: dictionaryStatus(activeDictionary) };
   });
 }
