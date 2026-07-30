@@ -53,18 +53,40 @@ describe('playPronunciation', () => {
     expect(chrome.tts.speak).not.toHaveBeenCalled();
   });
 
-  it('returns unavailable when a local English voice has no extension id', async () => {
+  // `extensionId` is "the ID of the extension providing this voice", so a voice
+  // from the OS speech engine has none. Requiring one made pronunciation
+  // impossible on macOS and Windows, where every voice Chrome reports is a
+  // system voice: 43 English voices present, none selectable. The engine id
+  // stays a preference (see the next test) so the duplicate-voice-name
+  // protection still applies wherever an engine actually identifies itself.
+  it('speaks with a native voice that reports no extension id', async () => {
     chrome.tts.getVoices = vi.fn().mockResolvedValue([
-      { lang: 'en-US', voiceName: 'Unnamed engine voice', remote: false },
-      { lang: 'en-GB', voiceName: 'Blank engine voice', extensionId: '  ', remote: false },
+      { lang: 'en-US', voiceName: 'Alex', remote: false },
+      { lang: 'en-GB', voiceName: 'Daniel', extensionId: '  ', remote: false },
     ]);
     chrome.tts.speak = vi.fn().mockResolvedValue(undefined);
 
-    await expect(playPronunciation('run')).resolves.toEqual({
-      ok: false,
-      code: 'TTS_UNAVAILABLE',
+    await expect(playPronunciation('run')).resolves.toEqual({ ok: true });
+
+    const [, options] = (chrome.tts.speak as unknown as ReturnType<typeof vi.fn>).mock.calls[0];
+    expect(options.voiceName).toBe('Alex');
+    // A blank engine id must not be forwarded as if it identified an engine.
+    expect('extensionId' in options).toBe(false);
+  });
+
+  it('prefers a voice that identifies its engine over one that does not', async () => {
+    chrome.tts.getVoices = vi.fn().mockResolvedValue([
+      { lang: 'en-US', voiceName: 'Native voice', remote: false },
+      { lang: 'en-US', voiceName: 'Engine voice', extensionId: 'local-engine', remote: false },
+    ]);
+    chrome.tts.speak = vi.fn().mockResolvedValue(undefined);
+
+    await expect(playPronunciation('run')).resolves.toEqual({ ok: true });
+    expect(chrome.tts.speak).toHaveBeenCalledWith('run', {
+      lang: 'en-US',
+      voiceName: 'Engine voice',
+      extensionId: 'local-engine',
     });
-    expect(chrome.tts.speak).not.toHaveBeenCalled();
   });
 
   it('returns unavailable when the browser cannot enumerate voices', async () => {

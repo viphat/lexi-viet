@@ -11,21 +11,28 @@ export async function playPronunciation(text: string): Promise<PronunciationResu
     return { ok: false, code: 'TTS_UNAVAILABLE' };
   }
 
-  const voice = voices.find(({ extensionId, lang, remote, voiceName }) =>
+  const usable = voices.filter(({ lang, remote, voiceName }) =>
     lang?.toLowerCase().startsWith('en')
     && remote !== true
-    && Boolean(voiceName?.trim())
-    && Boolean(extensionId?.trim()),
+    && Boolean(voiceName?.trim()),
   );
-  if (!voice?.voiceName || !voice.extensionId) {
+
+  // `extensionId` is the id of the *extension* providing a voice, so a voice
+  // from the OS speech engine has none — which is every voice Chrome reports on
+  // macOS and Windows. Requiring one made pronunciation permanently unavailable
+  // there, so it is a preference: pin the engine when a voice identifies one,
+  // and otherwise let Chrome resolve the name against the native engine.
+  const voice = usable.find(({ extensionId }) => Boolean(extensionId?.trim())) ?? usable[0];
+  if (!voice?.voiceName) {
     return { ok: false, code: 'TTS_UNAVAILABLE' };
   }
 
+  const engineId = voice.extensionId?.trim();
   try {
     await browser.tts.speak(text, {
       lang: 'en-US',
       voiceName: voice.voiceName,
-      extensionId: voice.extensionId,
+      ...(engineId ? { extensionId: engineId } : {}),
     });
     return { ok: true };
   } catch {
