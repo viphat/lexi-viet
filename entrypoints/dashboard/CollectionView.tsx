@@ -193,8 +193,8 @@ export function CollectionView() {
   };
 
   return (
-    <>
-      <section className="filters" aria-label="Entry filters">
+    <section className="collection-workspace" aria-label="Collection workspace">
+      <section className="collection-filters" aria-label="Entry filters">
         <label>
           Search
           <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Text, note, tag, or source" />
@@ -239,13 +239,14 @@ export function CollectionView() {
       )}
       {error && <p className="error" role="alert">{error}</p>}
       <div className="dashboard-content">
-        <section className="entry-list" aria-label="Entries">
+        <section className="entry-list" aria-label="Collection results">
           {filteredEntries.length === 0 ? <p>No entries match these filters.</p> : (
             <ul>
               {filteredEntries.map((entry) => (
                 <li key={entry.id}>
                   <button
                     className={entry.id === selectedId ? 'selected' : ''}
+                    aria-current={entry.id === selectedId ? 'true' : undefined}
                     onClick={() => {
                       invalidateLookup();
                       setDictionaryFeedback(null);
@@ -261,7 +262,7 @@ export function CollectionView() {
             </ul>
           )}
         </section>
-        <section className="entry-detail" aria-live="polite">
+        <section className="entry-detail" aria-label="Selected entry details" aria-live="polite">
           {selected ? (
             <>
               <div className="detail-heading">
@@ -276,8 +277,10 @@ export function CollectionView() {
                   {selected.status === 'inbox' ? 'Archive' : 'Restore'}
                 </button>
               </div>
-              <h3>Source</h3>
-              <SourceList entry={selected} />
+              <section className="entry-section" aria-labelledby="source-heading">
+                <h3 className="entry-section__heading" id="source-heading">Source</h3>
+                <SourceList entry={selected} />
+              </section>
               <EnrichmentPanel
                 key={selected.id}
                 entry={selected}
@@ -296,8 +299,8 @@ export function CollectionView() {
                 />
               )}
               {selected.kind === 'word' && (
-                <section className="dictionary-lookup" aria-labelledby="lookup-heading">
-                  <h3 id="lookup-heading">Dictionary details</h3>
+                <section className="entry-section dictionary-lookup" aria-labelledby="lookup-heading">
+                  <h3 className="entry-section__heading" id="lookup-heading">Dictionary details</h3>
                   <div className="dictionary-actions">
                     <button type="button" onClick={() => void lookupDictionary()}>Look up dictionary</button>
                     <button type="button" onClick={() => void playSelectedPronunciation()}>Play pronunciation</button>
@@ -305,20 +308,24 @@ export function CollectionView() {
                   {lookupResult && <LookupDetail result={lookupResult} />}
                 </section>
               )}
-              <label>
-                Note
-                <textarea value={note} onChange={(event) => setNote(event.target.value)} />
-              </label>
-              <button type="button" onClick={() => void patch({ id: selected.id, note })}>Save note</button>
-              <label>
-                Tags
-                <input value={tags} onChange={(event) => setTags(event.target.value)} placeholder="Comma-separated tags" />
-              </label>
-              <button type="button" onClick={() => void patch({ id: selected.id, tags: tagsFromInput(tags) })}>Save tags</button>
+              <div className="entry-section">
+                <label>
+                  Note
+                  <textarea value={note} onChange={(event) => setNote(event.target.value)} />
+                </label>
+                <button type="button" onClick={() => void patch({ id: selected.id, note })}>Save note</button>
+              </div>
+              <div className="entry-section">
+                <label>
+                  Tags
+                  <input value={tags} onChange={(event) => setTags(event.target.value)} placeholder="Comma-separated tags" />
+                </label>
+                <button type="button" onClick={() => void patch({ id: selected.id, tags: tagsFromInput(tags) })}>Save tags</button>
+              </div>
             </>
           ) : <p>Select an entry to view its details.</p>}
         </section>
       </div>
-    </>
+    </section>
   );
 }

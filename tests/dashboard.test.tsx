@@ -512,6 +512,31 @@ describe('DashboardApp', () => {
     expect(sendMessage).toHaveBeenCalledWith({ type: 'lookup-dictionary', entryId: 'w1' });
   });
 
+  it('keeps collection controls in named workspace landmarks', async () => {
+    installBasicRuntime();
+    render(<DashboardApp />);
+
+    expect(await screen.findByRole('region', { name: 'Collection workspace' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Collection results' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Selected entry details' })).toBeTruthy();
+  });
+
+  it('marks the selected entry row without relying on colour alone', async () => {
+    installBasicRuntime({ entries: [wordEntry, secondWordEntry] });
+    const user = userEvent.setup();
+    render(<DashboardApp />);
+
+    const first = await screen.findByRole('button', { name: /running account/i });
+    expect(first.getAttribute('aria-current')).toBe('true');
+
+    await user.click(screen.getByRole('button', { name: /second word/i }));
+
+    expect(screen.getByRole('button', { name: /second word/i }).getAttribute('aria-current'))
+      .toBe('true');
+    expect(screen.getByRole('button', { name: /running account/i }).getAttribute('aria-current'))
+      .toBeNull();
+  });
+
   it('shows the waiting review workload in the Blue Horizon header', async () => {
     const sendMessage = installBasicRuntime({
       extra: (request) => request.type === 'list-review-queue'
