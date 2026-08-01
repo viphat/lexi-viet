@@ -6,13 +6,13 @@
 
 **Architecture:** Keep `public/icon/lexiviet.svg` as the hand-authored source of truth, and commit its four browser-ready PNG derivatives. WXT's manifest declares the same paths for package identity and the toolbar action; HTML and React reuse the 32-pixel file locally, with no data-flow or permission change.
 
-**Tech Stack:** WXT, React 19, TypeScript, Vitest, native macOS `sips` for the one-time icon rasterization.
+**Tech Stack:** WXT, React 19, TypeScript, Vitest, native macOS `qlmanage` for the one-time icon rasterization.
 
 ## Global Constraints
 
 - Keep `entry.text`, capture, review, storage, dictionary, translation, AI, and network behavior unchanged.
 - Do not change the required permissions, optional host permissions, commands, or context-menu titles.
-- Add no runtime or development dependency; the generator calls the macOS-provided `/usr/bin/sips` executable.
+- Add no runtime or development dependency; the generator calls the macOS-provided `/usr/bin/qlmanage` executable.
 - Keep all visible strings in English and retain the existing `banner`, heading, tab, group, status, and alert semantics.
 - The mark is decorative when next to the visible `LexiViet` wordmark: use `alt=""`, never an `aria-label`.
 - Context-menu entries receive no new per-item icon because Chrome's `contextMenus` API does not support one.
@@ -104,7 +104,7 @@ git commit -m "feat: declare Horizon Book extension icons"
 - Consumes: `public/icon/lexiviet.svg`, a 96-by-96 viewBox source.
 - Produces: square PNGs at exactly 16, 32, 48, and 128 pixels at the manifest paths from Task 1.
 - Consumes: `npm run generate:icon`.
-- Produces: reproducible replacement PNG outputs through `/usr/bin/sips` without an npm package.
+- Produces: reproducible replacement PNG outputs through `/usr/bin/qlmanage` without an npm package.
 
 - [ ] **Step 1: Write the failing asset test**
 
@@ -146,8 +146,9 @@ Create `scripts/generate-icon.mjs` using this structure so a developer can regen
 
 ```js
 import { execFileSync } from 'node:child_process';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, renameSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
@@ -155,15 +156,20 @@ const iconDir = resolve(root, 'public/icon');
 const source = resolve(iconDir, 'lexiviet.svg');
 
 if (process.platform !== 'darwin') {
-  throw new Error('generate:icon requires macOS /usr/bin/sips. Commit the generated PNG files.');
+  throw new Error('generate:icon requires macOS /usr/bin/qlmanage. Commit the generated PNG files.');
 }
 
 mkdirSync(iconDir, { recursive: true });
 for (const size of [16, 32, 48, 128]) {
-  execFileSync('/usr/bin/sips', [
-    '-s', 'format', 'png', '-Z', String(size), source,
-    '--out', resolve(iconDir, `${size}.png`),
-  ], { stdio: 'inherit' });
+  const temporaryOutput = mkdtempSync(resolve(tmpdir(), 'lexiviet-icon-'));
+  try {
+    execFileSync('/usr/bin/qlmanage', [
+      '-t', '-s', String(size), '-o', temporaryOutput, source,
+    ], { stdio: 'inherit' });
+    renameSync(resolve(temporaryOutput, 'lexiviet.svg.png'), resolve(iconDir, `${size}.png`));
+  } finally {
+    rmSync(temporaryOutput, { force: true, recursive: true });
+  }
 }
 ```
 
