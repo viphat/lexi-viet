@@ -3,6 +3,18 @@ import config from '../wxt.config';
 import { aiProviders, translationOrigin } from '../src/shared/enrichment';
 
 describe('WXT configuration', () => {
+  it('declares the Horizon Book icon set for the package and toolbar action', () => {
+    const iconSet = {
+      16: 'icon/16.png',
+      32: 'icon/32.png',
+      48: 'icon/48.png',
+      128: 'icon/128.png',
+    };
+
+    expect(config.manifest?.icons).toEqual(iconSet);
+    expect(config.manifest?.action?.default_icon).toEqual(iconSet);
+  });
+
   it('keeps the required permission array unchanged', () => {
     expect(config.manifest?.description).toBe(
       'Capture English vocabulary from web reading context.',
