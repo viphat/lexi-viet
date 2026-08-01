@@ -153,18 +153,6 @@ button:disabled { cursor: not-allowed; opacity: .65; }
 blockquote { margin: .25rem 0; color: var(--muted); }
 .error { color: var(--danger); font-weight: 600; }
 .success { color: var(--success); font-weight: 600; }
-@media (max-width: 980px) {
-  .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-
-@media (max-width: 720px) {
-  .dashboard-shell { padding: 1rem 1rem 2rem; }
-  .collection-filters, .dashboard-content, .dictionary-manager { grid-template-columns: 1fr; }
-  .dashboard-hero { align-items: flex-start; flex-direction: column; padding: 1.25rem; }
-  .dashboard-hero h1 { font-size: 1.6rem; }
-  .metrics, .state-groups { grid-template-columns: 1fr; }
-  .review-prompt { font-size: 1.35rem; }
-}
 .dashboard-tabs {
   display: flex;
   flex-wrap: wrap;
@@ -209,26 +197,32 @@ blockquote { margin: .25rem 0; color: var(--muted); }
 }
 
 .cloze-tokens button {
-  background: #f6f8fa;
-  border: 1px solid #d0d7de;
-  border-radius: 4px;
+  background: var(--mist-50);
+  border: 1px solid #dbe7f2;
+  border-radius: .35rem;
+  color: var(--ink);
   cursor: pointer;
+  font-weight: 400;
   padding: 0.15rem 0.4rem;
 }
 
+/* Selected tokens change fill and weight together, so the blanked span reads
+   without relying on hue. */
 .cloze-tokens button.selected {
-  background: #0969da;
-  border-color: #0969da;
-  color: #ffffff;
+  background: var(--sky-700);
+  border-color: var(--sky-950);
+  color: var(--surface);
+  font-weight: 700;
 }
 
 .cloze-list {
   list-style: none;
+  margin: 0;
   padding: 0;
 }
 
 .cloze-answer {
-  color: #57606a;
+  color: var(--muted);
   font-size: 0.9rem;
 }
 
@@ -441,7 +435,7 @@ blockquote { margin: .25rem 0; color: var(--muted); }
 }
 
 .enrichment {
-  border-top: 1px solid #ddd;
+  border-top: 1px solid #e3ecf5;
   padding-top: 0.75rem;
 }
 
@@ -461,7 +455,7 @@ blockquote { margin: .25rem 0; color: var(--muted); }
   font-size: 0.75rem;
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  color: #666;
+  color: var(--muted);
 }
 
 .enrichment-field dd {
@@ -502,9 +496,27 @@ blockquote { margin: .25rem 0; color: var(--muted); }
   font-size: 0.75rem;
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  color: #666;
+  color: var(--muted);
 }
 
 .review-enrichment dd {
   margin: 0;
+}
+
+/* Responsive rules live at the very end of this file on purpose: they share
+   specificity with the base rules above, so declaring them earlier lets any
+   later grid declaration silently win at narrow widths. */
+@media (max-width: 980px) {
+  .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 720px) {
+  .dashboard-shell { padding: 1rem 1rem 2rem; }
+  .collection-filters, .dashboard-content, .dictionary-manager { grid-template-columns: 1fr; }
+  .dashboard-hero { align-items: flex-start; flex-direction: column; padding: 1.25rem; }
+  .dashboard-hero h1 { font-size: 1.6rem; }
+  .metrics, .state-groups { grid-template-columns: 1fr; }
+  .review-prompt { font-size: 1.35rem; }
+  /* Bars keep their 4px minimum, so 30 of them fit without a scrollbar. */
+  .review-days { height: 48px; }
 }

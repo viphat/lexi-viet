@@ -512,6 +512,16 @@ describe('DashboardApp', () => {
     expect(sendMessage).toHaveBeenCalledWith({ type: 'lookup-dictionary', entryId: 'w1' });
   });
 
+  it('keeps the selected Collection tab and panel linked after the shell redesign', async () => {
+    installBasicRuntime();
+    render(<DashboardApp />);
+
+    const tab = screen.getByRole('tab', { name: 'Collection' });
+    expect(tab.getAttribute('aria-selected')).toBe('true');
+    expect(tab.getAttribute('aria-controls')).toBe('panel-collection');
+    expect(document.getElementById('panel-collection')?.hidden).toBe(false);
+  });
+
   it('keeps collection controls in named workspace landmarks', async () => {
     installBasicRuntime();
     render(<DashboardApp />);
