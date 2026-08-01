@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DashboardApp } from '../entrypoints/dashboard/App';
@@ -127,6 +127,11 @@ const workload = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
+// The detail pane is headed by the selected entry's own text, so an entry can
+// legitimately appear twice on screen. These scope "is it listed?" assertions
+// to the results list, which is what they were always asking.
+const results = () => within(screen.getByRole('region', { name: 'Collection results' }));
+
 function deferred<T>() {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((resolvePromise) => {
@@ -150,7 +155,7 @@ describe('DashboardApp', () => {
     const user = userEvent.setup();
     render(<DashboardApp />);
 
-    expect(await screen.findByText('running account')).not.toBeNull();
+    expect(await results().findByText('running account')).not.toBeNull();
     await user.click(screen.getByRole('button', { name: /archive/i }));
 
     expect(sendMessage).toHaveBeenCalledWith({
@@ -531,6 +536,40 @@ describe('DashboardApp', () => {
     expect(screen.getByRole('region', { name: 'Selected entry details' })).toBeTruthy();
   });
 
+  it('names the detail pane with the entry itself, not a generic label', async () => {
+    installBasicRuntime({ entries: [wordEntry, sentenceEntry] });
+    const user = userEvent.setup();
+    render(<DashboardApp />);
+
+    expect((await screen.findByRole('heading', { level: 2, name: 'running account' }))).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: /sentence text/i }));
+
+    expect(screen.getByRole('heading', { level: 2, name: 'Sentence text for later.' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Selected entry' })).toBeNull();
+  });
+
+  // `EnrichmentPanel` and `ClozeEditor` are siblings in one children array.
+  // Giving both the bare `selected.id` made React's keyed reconciliation
+  // duplicate them on every switch between entries, so a learner who clicked
+  // around ended up with a stack of identical Vietnamese panels.
+  it('keeps one enrichment panel when switching between entries repeatedly', async () => {
+    installBasicRuntime({ entries: [wordEntry, sentenceEntry] });
+    const user = userEvent.setup();
+    render(<DashboardApp />);
+
+    const sentence = await screen.findByRole('button', { name: /sentence text/i });
+    const word = screen.getByRole('button', { name: /running account/i });
+    await user.click(sentence);
+    await user.click(word);
+    await user.click(sentence);
+    await user.click(word);
+    await user.click(sentence);
+
+    expect(screen.getAllByRole('heading', { name: 'Vietnamese' })).toHaveLength(1);
+    expect(screen.getAllByRole('heading', { name: 'Clozes' })).toHaveLength(1);
+  });
+
   it('marks the selected entry row without relying on colour alone', async () => {
     installBasicRuntime({ entries: [wordEntry, secondWordEntry] });
     const user = userEvent.setup();
@@ -566,7 +605,7 @@ describe('DashboardApp', () => {
     });
     render(<DashboardApp />);
 
-    await screen.findByText('running account');
+    await results().findByText('running account');
     expect(screen.queryByText(/to review$/)).toBeNull();
   });
 
@@ -579,7 +618,7 @@ describe('DashboardApp', () => {
     });
     render(<DashboardApp />);
 
-    await screen.findByText('running account');
+    await results().findByText('running account');
     expect(screen.queryByText(/to review$/)).toBeNull();
   });
 
@@ -635,8 +674,8 @@ describe('DashboardApp', () => {
 
     await user.type(await screen.findByLabelText('Search'), 'táo tàu');
 
-    expect(screen.getByText('alpha entry')).not.toBeNull();
-    expect(screen.queryByText('epsilon entry')).toBeNull();
+    expect(results().getByText('alpha entry')).not.toBeNull();
+    expect(results().queryByText('epsilon entry')).toBeNull();
   });
 
   it('finds an entry via its AI translation when searching in Vietnamese', async () => {
@@ -646,8 +685,8 @@ describe('DashboardApp', () => {
 
     await user.type(await screen.findByLabelText('Search'), 'táo tàu');
 
-    expect(screen.getByText('beta entry')).not.toBeNull();
-    expect(screen.queryByText('epsilon entry')).toBeNull();
+    expect(results().getByText('beta entry')).not.toBeNull();
+    expect(results().queryByText('epsilon entry')).toBeNull();
   });
 
   it('finds an entry via its AI insight meaning when searching in Vietnamese', async () => {
@@ -657,8 +696,8 @@ describe('DashboardApp', () => {
 
     await user.type(await screen.findByLabelText('Search'), 'táo tàu');
 
-    expect(screen.getByText('gamma entry')).not.toBeNull();
-    expect(screen.queryByText('epsilon entry')).toBeNull();
+    expect(results().getByText('gamma entry')).not.toBeNull();
+    expect(results().queryByText('epsilon entry')).toBeNull();
   });
 
   // Deliberate spec decision: `aiAnnotation.rawText` is unstructured output of
@@ -671,8 +710,8 @@ describe('DashboardApp', () => {
 
     await user.type(await screen.findByLabelText('Search'), 'táo tàu');
 
-    expect(screen.queryByText('delta entry')).toBeNull();
-    expect(screen.getByText('No entries match these filters.')).not.toBeNull();
+    expect(results().queryByText('delta entry')).toBeNull();
+    expect(results().getByText('No entries match these filters.')).not.toBeNull();
   });
 
   it('searches without breaking on an entry with no enrichment at all', async () => {
@@ -682,7 +721,7 @@ describe('DashboardApp', () => {
 
     await user.type(await screen.findByLabelText('Search'), 'epsilon');
 
-    expect(screen.getByText('epsilon entry')).not.toBeNull();
+    expect(results().getByText('epsilon entry')).not.toBeNull();
   });
 
   // Regression test for the fix that keyed the note/tags re-seeding effect on

@@ -268,7 +268,9 @@ export function CollectionView() {
               <div className="detail-heading">
                 <div>
                   <p>{selected.kind} · {selected.status}</p>
-                  <h2>Selected entry</h2>
+                  {/* The entry is the heading. `entry.text` stays a plain text
+                      node and is never reinterpreted. */}
+                  <h2 className="detail-title">{selected.text}</h2>
                 </div>
                 <button
                   type="button"
@@ -281,15 +283,20 @@ export function CollectionView() {
                 <h3 className="entry-section__heading" id="source-heading">Source</h3>
                 <SourceList entry={selected} />
               </section>
+              {/* These keys force a remount when the selection changes, which
+                  is what clears each panel's local draft state. They must also
+                  differ from each other: two siblings sharing a key put React
+                  on its keyed-reconciliation path, where a duplicate key
+                  duplicates or drops the child on every update. */}
               <EnrichmentPanel
-                key={selected.id}
+                key={`enrichment-${selected.id}`}
                 entry={selected}
                 onEntryChanged={(next) => setEntries((current) =>
                   current.map((item) => item.id === next.id ? next : item))}
               />
               {selected.kind === 'sentence' && (
                 <ClozeEditor
-                  key={selected.id}
+                  key={`cloze-${selected.id}`}
                   entry={selected}
                   onClozesChanged={(clozes) => setEntries((current) => current.map((entry) =>
                     entry.id === selected.id && entry.kind === 'sentence'
