@@ -36,6 +36,9 @@ small, .detail-heading p { color: var(--muted); }
 
 .dashboard-hero > * { position: relative; }
 .dashboard-hero h1 { font-size: 2rem; line-height: 1.15; margin: .15rem 0; }
+.brand-lockup { align-items: center; display: inline-flex; gap: .55rem; }
+.brand-mark { display: block; flex: 0 0 auto; }
+.dashboard-hero .brand-mark { width: 2rem; height: 2rem; }
 
 .dashboard-eyebrow {
   font-size: .78rem;

@@ -146,6 +146,16 @@ afterEach(() => {
 });
 
 describe('DashboardApp', () => {
+  it('shows the decorative Horizon Book mark beside the LexiViet wordmark', () => {
+    installBasicRuntime();
+    render(<DashboardApp />);
+
+    const heading = screen.getByRole('heading', { name: 'LexiViet' });
+    const mark = heading.querySelector('img');
+    expect(mark?.getAttribute('src')).toBe('/icon/32.png');
+    expect(mark?.getAttribute('alt')).toBe('');
+  });
+
   it('lists entries and sends a focused archive patch', async () => {
     const sendMessage = installBasicRuntime({
       extra: (request) => request.type === 'patch-entry'
@@ -419,12 +429,13 @@ describe('DashboardApp', () => {
         : undefined,
     });
     const user = userEvent.setup();
-    const { container } = render(<DashboardApp />);
+    render(<DashboardApp />);
 
     await user.click(await screen.findByRole('button', { name: 'Look up dictionary' }));
 
-    expect(await screen.findByText(unsafeText)).not.toBeNull();
-    expect(container.querySelector('img')).toBeNull();
+    const meaning = await screen.findByText(unsafeText);
+    expect(meaning.textContent).toBe(unsafeText);
+    expect(meaning.querySelector('img')).toBeNull();
   });
 
   it('cancels default restore when confirmation is declined', async () => {

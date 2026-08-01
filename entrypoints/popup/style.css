@@ -12,6 +12,9 @@ body { min-width: 18rem; }
 }
 
 .popup-hero h1 { font-size: 1.25rem; margin: 0; }
+.brand-lockup { align-items: center; display: inline-flex; gap: .55rem; }
+.brand-mark { display: block; flex: 0 0 auto; }
+.popup-hero .brand-mark { width: 1.5rem; height: 1.5rem; }
 .popup-hero p { color: var(--sky-100); font-size: .85rem; margin: .2rem 0 0; }
 
 .popup-shell {

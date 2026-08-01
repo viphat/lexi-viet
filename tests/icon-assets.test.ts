@@ -19,4 +19,12 @@ describe('Horizon Book icon assets', () => {
       height: size,
     });
   });
+
+  it.each([
+    'entrypoints/dashboard/index.html',
+    'entrypoints/popup/index.html',
+  ])('uses the 32px icon as the favicon in %s', async (relativePath) => {
+    const html = await readFile(resolve(root, relativePath), 'utf8');
+    expect(html).toContain('<link rel="icon" type="image/png" href="/icon/32.png" />');
+  });
 });
