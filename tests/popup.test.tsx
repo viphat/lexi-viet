@@ -9,6 +9,16 @@ afterEach(() => {
 });
 
 describe('PopupApp', () => {
+  it('shows the decorative Horizon Book mark beside the LexiViet wordmark', () => {
+    chrome.runtime.sendMessage = vi.fn().mockResolvedValue({ ok: true, duplicate: false, entry: { text: 'example' } });
+    render(<PopupApp />);
+
+    const heading = screen.getByRole('heading', { name: 'LexiViet' });
+    const mark = heading.querySelector('img');
+    expect(mark?.getAttribute('src')).toBe('/icon/32.png');
+    expect(mark?.getAttribute('alt')).toBe('');
+  });
+
   it('keeps both capture actions and the dashboard action in labeled popup regions', async () => {
     chrome.runtime.sendMessage = vi.fn().mockResolvedValue({ ok: true, duplicate: false, entry: { text: 'example' } });
     render(<PopupApp />);

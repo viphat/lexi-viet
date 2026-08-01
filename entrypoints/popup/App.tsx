@@ -43,7 +43,10 @@ export function PopupApp() {
     // the name with it.
     <>
       <header className="popup-hero" aria-label="LexiViet capture">
-        <h1>LexiViet</h1>
+        <h1 className="brand-lockup">
+          <img className="brand-mark" src="/icon/32.png" alt="" width={32} height={32} />
+          LexiViet
+        </h1>
         <p>Save the selected text from this page.</p>
       </header>
       <main className="popup-shell">

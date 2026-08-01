@@ -5,6 +5,20 @@ export default defineConfig({
   manifest: {
     name: 'LexiViet',
     description: 'Capture English vocabulary from web reading context.',
+    icons: {
+      16: 'icon/16.png',
+      32: 'icon/32.png',
+      48: 'icon/48.png',
+      128: 'icon/128.png',
+    },
+    action: {
+      default_icon: {
+        16: 'icon/16.png',
+        32: 'icon/32.png',
+        48: 'icon/48.png',
+        128: 'icon/128.png',
+      },
+    },
     // `unlimitedStorage` lifts the 10 MB `chrome.storage.local` cap. An
     // imported dictionary is one value holding every headword and inflection,
     // and past the cap Chrome rejects every write — the AI provider record and

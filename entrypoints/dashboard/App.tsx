@@ -57,7 +57,10 @@ export function DashboardApp() {
       <header className="dashboard-hero">
         <div>
           <p className="dashboard-eyebrow">Your English learning space</p>
-          <h1>LexiViet</h1>
+          <h1 className="brand-lockup">
+            <img className="brand-mark" src="/icon/32.png" alt="" width={32} height={32} />
+            LexiViet
+          </h1>
           <p className="dashboard-subtitle">Your vocabulary, growing one capture at a time.</p>
         </div>
         {/*
