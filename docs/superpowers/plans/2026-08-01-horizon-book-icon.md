@@ -6,13 +6,13 @@
 
 **Architecture:** Keep `public/icon/lexiviet.svg` as the hand-authored source of truth, and commit its four browser-ready PNG derivatives. WXT's manifest declares the same paths for package identity and the toolbar action; HTML and React reuse the 32-pixel file locally, with no data-flow or permission change.
 
-**Tech Stack:** WXT, React 19, TypeScript, Vitest, native macOS `qlmanage` for the one-time icon rasterization.
+**Tech Stack:** WXT, React 19, TypeScript, Vitest, installed macOS Google Chrome and `sips` for the one-time icon rasterization.
 
 ## Global Constraints
 
 - Keep `entry.text`, capture, review, storage, dictionary, translation, AI, and network behavior unchanged.
 - Do not change the required permissions, optional host permissions, commands, or context-menu titles.
-- Add no runtime or development dependency; the generator calls the macOS-provided `/usr/bin/qlmanage` executable.
+- Add no runtime or development dependency; the generator uses installed macOS Google Chrome for transparent SVG rendering and `/usr/bin/sips` for PNG resizing.
 - Keep all visible strings in English and retain the existing `banner`, heading, tab, group, status, and alert semantics.
 - The mark is decorative when next to the visible `LexiViet` wordmark: use `alt=""`, never an `aria-label`.
 - Context-menu entries receive no new per-item icon because Chrome's `contextMenus` API does not support one.
@@ -104,7 +104,7 @@ git commit -m "feat: declare Horizon Book extension icons"
 - Consumes: `public/icon/lexiviet.svg`, a 96-by-96 viewBox source.
 - Produces: square PNGs at exactly 16, 32, 48, and 128 pixels at the manifest paths from Task 1.
 - Consumes: `npm run generate:icon`.
-- Produces: reproducible replacement PNG outputs through `/usr/bin/qlmanage` without an npm package.
+- Produces: reproducible transparent PNG outputs through installed macOS Google Chrome and `/usr/bin/sips`, without an npm package.
 
 - [ ] **Step 1: Write the failing asset test**
 
@@ -146,30 +146,37 @@ Create `scripts/generate-icon.mjs` using this structure so a developer can regen
 
 ```js
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, renameSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { tmpdir } from 'node:os';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const iconDir = resolve(root, 'public/icon');
 const source = resolve(iconDir, 'lexiviet.svg');
+const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 
 if (process.platform !== 'darwin') {
-  throw new Error('generate:icon requires macOS /usr/bin/qlmanage. Commit the generated PNG files.');
+  throw new Error('generate:icon requires macOS Chrome and /usr/bin/sips. Commit the generated PNG files.');
 }
 
 mkdirSync(iconDir, { recursive: true });
-for (const size of [16, 32, 48, 128]) {
-  const temporaryOutput = mkdtempSync(resolve(tmpdir(), 'lexiviet-icon-'));
-  try {
-    execFileSync('/usr/bin/qlmanage', [
-      '-t', '-s', String(size), '-o', temporaryOutput, source,
+const temporaryOutput = mkdtempSync(resolve(tmpdir(), 'lexiviet-icon-'));
+const rendered = resolve(temporaryOutput, '128.png');
+try {
+  execFileSync(chrome, [
+    '--headless=new', '--disable-gpu', '--no-first-run',
+    '--default-background-color=00000000', '--window-size=128,128',
+    `--screenshot=${rendered}`, pathToFileURL(source).href,
+  ], { stdio: 'inherit' });
+  for (const size of [16, 32, 48, 128]) {
+    execFileSync('/usr/bin/sips', [
+      '-s', 'format', 'png', '-Z', String(size), rendered,
+      '--out', resolve(iconDir, `${size}.png`),
     ], { stdio: 'inherit' });
-    renameSync(resolve(temporaryOutput, 'lexiviet.svg.png'), resolve(iconDir, `${size}.png`));
-  } finally {
-    rmSync(temporaryOutput, { force: true, recursive: true });
   }
+} finally {
+  rmSync(temporaryOutput, { force: true, recursive: true });
 }
 ```
 
