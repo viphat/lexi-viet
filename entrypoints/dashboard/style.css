@@ -1,18 +1,81 @@
-:root { color: #172033; background: #f5f7fb; font-family: Inter, ui-sans-serif, system-ui, sans-serif; }
-* { box-sizing: border-box; }
-body { margin: 0; }
-button, input, select, textarea { font: inherit; }
+/* Tokens, base element rules, and focus treatment come from
+   ../shared/blue-horizon.css, which is imported before this file. */
 button { cursor: pointer; }
-button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, a:focus-visible { outline: 3px solid #0b70d1; outline-offset: 2px; }
-.dashboard-shell { max-width: 1100px; margin: 0 auto; padding: 2rem; }
+.dashboard-shell { max-width: 1100px; margin: 0 auto; padding: 2rem 2rem 3rem; }
 header h1, header p { margin: 0; }
-header p, small, .detail-heading p { color: #53627a; }
-.filters { display: grid; grid-template-columns: minmax(14rem, 2fr) repeat(3, minmax(9rem, 1fr)); gap: 1rem; margin: 1.5rem 0; }
+small, .detail-heading p { color: var(--muted); }
+
+/* The one gradient surface. Content never sits directly on it: the horizon
+   curve is a pseudo-element behind opaque text, and every card below is
+   var(--surface). */
+.dashboard-hero {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem 1.5rem;
+  border-radius: 1rem;
+  background: linear-gradient(135deg, var(--sky-950), var(--sky-500));
+  color: var(--surface);
+  padding: 1.75rem 1.75rem 1.9rem;
+}
+
+.dashboard-hero::after {
+  content: '';
+  position: absolute;
+  right: -6rem;
+  bottom: -9rem;
+  width: 22rem;
+  height: 14rem;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 12%);
+  pointer-events: none;
+}
+
+.dashboard-hero > * { position: relative; }
+.dashboard-hero h1 { font-size: 2rem; line-height: 1.15; margin: .15rem 0; }
+
+.dashboard-eyebrow {
+  font-size: .78rem;
+  font-weight: 600;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--sky-100);
+}
+
+.dashboard-subtitle { color: var(--sky-100); }
+
+.review-summary {
+  border: 1px solid rgb(255 255 255 / 45%);
+  border-radius: 999px;
+  background: rgb(255 255 255 / 16%);
+  padding: .45rem .9rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
 label { display: grid; gap: .35rem; font-weight: 600; }
-input, select, textarea { width: 100%; border: 1px solid #aeb9cc; border-radius: .4rem; background: white; padding: .55rem .65rem; color: inherit; }
+input, select, textarea {
+  width: 100%;
+  border: 1px solid #b3c6d8;
+  border-radius: .5rem;
+  background: var(--surface);
+  padding: .55rem .65rem;
+  color: inherit;
+}
 textarea { min-height: 6rem; resize: vertical; }
-button { border: 1px solid #174d86; border-radius: .4rem; background: #1d5fa7; color: white; padding: .5rem .75rem; }
-button:hover { background: #174d86; }
+button {
+  border: 1px solid var(--sky-950);
+  border-radius: .5rem;
+  background: var(--sky-700);
+  color: var(--surface);
+  padding: .5rem .8rem;
+  font-weight: 600;
+}
+button:hover { background: var(--sky-950); }
+button:disabled { cursor: not-allowed; opacity: .65; }
 .dashboard-content { display: grid; grid-template-columns: minmax(15rem, 1fr) minmax(20rem, 2fr); gap: 1.5rem; }
 .entry-list, .entry-detail, .dictionary-manager { border: 1px solid #d5dcea; border-radius: .6rem; background: white; padding: 1rem; }
 .dictionary-manager { display: grid; grid-template-columns: minmax(18rem, 2fr) minmax(16rem, 1fr); gap: 1.5rem; margin-bottom: 1.5rem; }
@@ -44,25 +107,46 @@ button:hover { background: #174d86; }
 blockquote { margin: .25rem 0; color: #3d4a60; }
 .error { color: #a61b1b; font-weight: 600; }
 .success { color: #176133; font-weight: 600; }
-@media (max-width: 720px) { .dashboard-shell { padding: 1rem; } .filters, .dashboard-content, .dictionary-manager { grid-template-columns: 1fr; } }
+@media (max-width: 720px) {
+  .dashboard-shell { padding: 1rem 1rem 2rem; }
+  .filters, .dashboard-content, .dictionary-manager { grid-template-columns: 1fr; }
+  .dashboard-hero { align-items: flex-start; flex-direction: column; padding: 1.25rem; }
+  .dashboard-hero h1 { font-size: 1.6rem; }
+}
 .dashboard-tabs {
   display: flex;
-  gap: 0.5rem;
-  margin: 0 0 1rem;
-  border-bottom: 1px solid #d0d7de;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin: 1.25rem 0 1.5rem;
+  border-radius: .75rem;
+  background: var(--surface);
+  border: 1px solid #dbe7f2;
+  padding: .3rem .4rem;
 }
 
 .dashboard-tabs button {
   background: none;
-  border: none;
-  border-bottom: 2px solid transparent;
+  border: 1px solid transparent;
+  border-bottom: 3px solid transparent;
+  border-radius: .5rem .5rem 0 0;
+  color: var(--muted);
   cursor: pointer;
-  padding: 0.5rem 0.75rem;
+  font-weight: 600;
+  padding: 0.6rem 0.9rem;
 }
 
+.dashboard-tabs button:hover {
+  background: var(--mist-50);
+  color: var(--ink);
+}
+
+/* Selection carries a colour change, a weight change, and an underline rule,
+   so it never depends on hue alone. */
 .dashboard-tabs button.selected {
-  border-bottom-color: #0969da;
-  font-weight: 600;
+  background: var(--sky-100);
+  border-bottom-color: var(--sky-700);
+  color: var(--sky-950);
+  font-weight: 700;
 }
 
 .cloze-tokens {

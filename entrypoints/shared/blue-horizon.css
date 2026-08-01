@@ -1,0 +1,30 @@
+/*
+ * Blue Horizon shared visual layer.
+ *
+ * Tokens and base element treatment only. Imported first by both the dashboard
+ * and the popup so a semantic role means the same thing on either surface.
+ * Surface-specific layout belongs in the entrypoint stylesheet, not here.
+ */
+:root {
+  --sky-950: #0b4f7d;
+  --sky-700: #1478c5;
+  --sky-500: #45afe1;
+  --sky-100: #e3f4ff;
+  --mist-50: #f6fbff;
+  --surface: #ffffff;
+  --ink: #173b5b;
+  --muted: #607992;
+  --success: #27775c;
+  --danger: #b4232b;
+  color: var(--ink);
+  background: var(--mist-50);
+  font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; }
+button, input, select, textarea { font: inherit; }
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, a:focus-visible {
+  outline: 3px solid var(--sky-500);
+  outline-offset: 2px;
+}

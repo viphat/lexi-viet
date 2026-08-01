@@ -120,6 +120,13 @@ function installBasicRuntime(options?: {
   });
 }
 
+// The fixtures carry the full queue shape because clicking through to Review
+// mounts `ReviewView`, whose own `isReviewQueue` guard rejects a partial object.
+const workload = (overrides: Record<string, unknown> = {}) => ({
+  cards: [], dueCount: 0, newAdmitted: 0, newAllowanceRemaining: 20, nextDue: null,
+  ...overrides,
+});
+
 function deferred<T>() {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((resolvePromise) => {
@@ -503,6 +510,58 @@ describe('DashboardApp', () => {
     await user.click(await screen.findByRole('button', { name: 'Look up dictionary' }));
 
     expect(sendMessage).toHaveBeenCalledWith({ type: 'lookup-dictionary', entryId: 'w1' });
+  });
+
+  it('shows the waiting review workload in the Blue Horizon header', async () => {
+    const sendMessage = installBasicRuntime({
+      extra: (request) => request.type === 'list-review-queue'
+        ? workload({ dueCount: 9, newAdmitted: 3 })
+        : undefined,
+    });
+    render(<DashboardApp />);
+
+    expect(await screen.findByText('12 to review')).toBeTruthy();
+    expect(sendMessage).toHaveBeenCalledWith({ type: 'list-review-queue' });
+    expect(screen.getByRole('tablist', { name: 'Dashboard sections' })).toBeTruthy();
+  });
+
+  it('omits the pill when the queue response is malformed', async () => {
+    installBasicRuntime({
+      extra: (request) => request.type === 'list-review-queue' ? { cards: [] } : undefined,
+    });
+    render(<DashboardApp />);
+
+    await screen.findByText('running account');
+    expect(screen.queryByText(/to review$/)).toBeNull();
+  });
+
+  // `dueCount` alone would render "0 to review" for a learner whose entire
+  // session is new cards, because `buildReviewQueue` excludes `new` state from
+  // it. Counting `newAdmitted` too is what makes the zero here truthful.
+  it('omits the pill when no work is waiting', async () => {
+    installBasicRuntime({
+      extra: (request) => request.type === 'list-review-queue' ? workload() : undefined,
+    });
+    render(<DashboardApp />);
+
+    await screen.findByText('running account');
+    expect(screen.queryByText(/to review$/)).toBeNull();
+  });
+
+  it('refreshes the header count once the learner leaves Review', async () => {
+    let queue = workload({ dueCount: 4 });
+    installBasicRuntime({
+      extra: (request) => request.type === 'list-review-queue' ? queue : undefined,
+    });
+    const user = userEvent.setup();
+    render(<DashboardApp />);
+
+    expect(await screen.findByText('4 to review')).toBeTruthy();
+    queue = workload();
+    await user.click(screen.getByRole('tab', { name: 'Review' }));
+    await user.click(screen.getByRole('tab', { name: 'Collection' }));
+
+    await waitFor(() => expect(screen.queryByText(/to review$/)).toBeNull());
   });
 
   it('shows Collection first and switches to the Review and Statistics tabs', async () => {
