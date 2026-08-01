@@ -3,7 +3,6 @@ import { fakeBrowser } from 'wxt/testing/fake-browser';
 import {
   addCloze,
   ensureDefaultDictionary,
-  getActiveDictionary,
   getDictionaryStatus,
   getReviewSettings,
   gradeEntryCard,
@@ -12,6 +11,7 @@ import {
   listReviewLog,
   mutateEntries,
   patchEntry,
+  readDictionarySlice,
   removeCloze,
   restoreDefaultDictionary,
   saveReviewSettings,
@@ -79,11 +79,16 @@ describe('entry store', () => {
       source: 'imported',
       entryCount: 1,
     });
-    await expect(getActiveDictionary()).resolves.toMatchObject({
+    // Read through a slice: the whole index is no longer a single value, and
+    // what matters is that the shards answer for the entry and its inflection.
+    await expect(readDictionarySlice('run')).resolves.toMatchObject({
       source: 'imported',
       entryCount: 1,
       headwords: { run: { headword: 'run' } },
+    });
+    await expect(readDictionarySlice('running')).resolves.toMatchObject({
       inflections: { running: 'run' },
+      headwords: { run: { headword: 'run' } },
     });
   });
 
@@ -115,7 +120,7 @@ describe('entry store', () => {
     });
 
     await expect(getDictionaryStatus()).resolves.toEqual({ available: false });
-    await expect(getActiveDictionary()).resolves.toBeUndefined();
+    await expect(readDictionarySlice('run')).resolves.toBeUndefined();
   });
 });
 

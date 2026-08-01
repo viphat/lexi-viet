@@ -5,7 +5,14 @@ export default defineConfig({
   manifest: {
     name: 'LexiViet',
     description: 'Capture English vocabulary from web reading context.',
-    permissions: ['activeTab', 'contextMenus', 'scripting', 'storage', 'tts'],
+    // `unlimitedStorage` lifts the 10 MB `chrome.storage.local` cap. An
+    // imported dictionary is one value holding every headword and inflection,
+    // and past the cap Chrome rejects every write — the AI provider record and
+    // API key included — so without this a large dictionary silently locks the
+    // whole extension out of saving. It carries no install-time warning.
+    permissions: [
+      'activeTab', 'contextMenus', 'scripting', 'storage', 'tts', 'unlimitedStorage',
+    ],
     optional_host_permissions: [
       'https://api.deepseek.com/*',
       'https://api.openai.com/*',

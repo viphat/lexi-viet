@@ -8,7 +8,7 @@ describe('WXT configuration', () => {
       'Capture English vocabulary from web reading context.',
     );
     expect(config.manifest?.permissions).toEqual([
-      'activeTab', 'contextMenus', 'scripting', 'storage', 'tts',
+      'activeTab', 'contextMenus', 'scripting', 'storage', 'tts', 'unlimitedStorage',
     ]);
     expect(config.manifest?.commands).toMatchObject({
       'capture-word': expect.any(Object),
@@ -16,9 +16,20 @@ describe('WXT configuration', () => {
     });
   });
 
+  // An imported dictionary index is a single `activeDictionary` value holding
+  // every headword and inflection, so it alone can pass the 10 MB default
+  // `chrome.storage.local` cap. Past that cap Chrome rejects EVERY write with
+  // `Resource::kQuotaBytes quota exceeded` — including the few dozen bytes of
+  // the AI provider record and the API key, which is how a full dictionary
+  // surfaced as "Could not save the key". `unlimitedStorage` lifts the cap and
+  // shows no install-time permission warning.
+  it('requests unlimitedStorage so a large dictionary cannot block small writes', () => {
+    expect(config.manifest?.permissions).toContain('unlimitedStorage');
+  });
+
   it('introduces no new required permission for translation or AI', () => {
     expect(config.manifest?.permissions).toEqual([
-      'activeTab', 'contextMenus', 'scripting', 'storage', 'tts',
+      'activeTab', 'contextMenus', 'scripting', 'storage', 'tts', 'unlimitedStorage',
     ]);
     expect(config.manifest?.permissions).not.toContain('alarms');
     expect(config.manifest?.permissions).not.toContain('notifications');

@@ -6,12 +6,27 @@ import {
   type AiProviderId,
   type AiKeyResult,
   type AiSettingsResult,
+  type AiWriteErrorCode,
   type AiSettingsView as AiSettingsSnapshot,
 } from '../../src/shared/enrichment';
 
 type Feedback = { kind: 'error' | 'success'; message: string };
 
 const providerPermissionDeniedMessage = 'Permission for that provider was not granted.';
+
+// Chrome refuses every write once extension storage is full, so a save can fail
+// for a reason the field has nothing to do with. Naming it keeps the learner
+// from re-typing a key that was already correct.
+// Deliberately no "delete the dictionary" instruction: the Dictionary tab
+// offers import and restore, not removal, and pointing at a control that is not
+// there is worse than naming the cause and stopping.
+const storageFullMessage =
+  'Browser storage is full, so nothing can be saved. A large imported '
+  + 'dictionary is the usual cause; importing a smaller one frees the space.';
+
+function writeFailureMessage(code: AiWriteErrorCode, invalidInput: string): string {
+  return code === 'STORAGE_QUOTA_EXCEEDED' ? storageFullMessage : invalidInput;
+}
 
 export function SettingsView() {
   const [provider, setProvider] = useState<AiProviderId>(aiProviders[0].id);
@@ -75,7 +90,10 @@ export function SettingsView() {
       }) as AiSettingsResult;
 
       if (!result.ok) {
-        setFeedback({ kind: 'error', message: 'Enter a model name.' });
+        setFeedback({
+          kind: 'error',
+          message: writeFailureMessage(result.code, 'Enter a model name.'),
+        });
         return;
       }
       apply(result.settings);
@@ -93,7 +111,10 @@ export function SettingsView() {
       }) as AiKeyResult;
 
       if (!result.ok) {
-        setFeedback({ kind: 'error', message: 'Enter an API key.' });
+        setFeedback({
+          kind: 'error',
+          message: writeFailureMessage(result.code, 'Enter an API key.'),
+        });
         return;
       }
       // Cleared from component state immediately; it is never read back.

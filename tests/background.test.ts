@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { handleRequest, handleRuntimeRequest } from '../entrypoints/background';
 import { listEntries, mutateEntries } from '../src/lib/entry-store';
@@ -504,5 +504,49 @@ describe('handleRequest', () => {
     })).resolves.toEqual({ ok: false, code: 'INVALID_AI_SETTING' });
     await expect(handleRequest({ type: 'set-ai-key', key: '  ' }))
       .resolves.toEqual({ ok: false, code: 'INVALID_AI_SETTING' });
+  });
+});
+
+// A `storage.local` at its quota refuses every write, so the few dozen bytes of
+// an AI setting fail exactly like a multi-megabyte one. Left to propagate, that
+// rejection closes the message port and the dashboard cannot tell it apart from
+// a dead service worker, which is what made a full dictionary present itself as
+// "Could not save the key".
+describe('handleRequest under a full storage quota', () => {
+  const quotaExceeded = () => vi.spyOn(chrome.storage.local, 'set')
+    .mockRejectedValue(new Error('Resource::kQuotaBytes quota exceeded'));
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('names the quota as the reason a key could not be saved', async () => {
+    quotaExceeded();
+
+    await expect(handleRequest({ type: 'set-ai-key', key: 'sk-test' }))
+      .resolves.toEqual({ ok: false, code: 'STORAGE_QUOTA_EXCEEDED' });
+  });
+
+  it('names the quota as the reason a provider could not be saved', async () => {
+    quotaExceeded();
+
+    await expect(handleRequest({
+      type: 'update-ai-settings', provider: 'deepseek', model: 'deepseek-v4-flash',
+    })).resolves.toEqual({ ok: false, code: 'STORAGE_QUOTA_EXCEEDED' });
+  });
+
+  it('still rejects invalid input before it reaches storage', async () => {
+    quotaExceeded();
+
+    await expect(handleRequest({ type: 'set-ai-key', key: '  ' }))
+      .resolves.toEqual({ ok: false, code: 'INVALID_AI_SETTING' });
+  });
+
+  it('propagates a non-quota storage failure rather than mislabelling it', async () => {
+    vi.spyOn(chrome.storage.local, 'set')
+      .mockRejectedValue(new Error('disk I/O error'));
+
+    await expect(handleRequest({ type: 'set-ai-key', key: 'sk-test' }))
+      .rejects.toThrow('disk I/O error');
   });
 });

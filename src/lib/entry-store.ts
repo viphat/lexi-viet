@@ -2,8 +2,11 @@ import { browser } from 'wxt/browser';
 import type {
   ActiveDictionary,
   DictionaryDefaultRuntimeResult,
+  DictionaryEntry,
   DictionaryImportRuntimeResult,
+  DictionaryMeta,
   DictionaryStatus,
+  ShardedDictionary,
 } from '../shared/dictionary';
 import type { Entry, PatchEntryInput } from '../shared/model';
 import {
@@ -35,15 +38,53 @@ import {
 import { buildCloze, validateClozeRange } from './cloze';
 import { ensureReviewCard, gradeCard } from './srs';
 import { loadDefaultDictionary } from './default-dictionary';
-import { buildDictionaryIndex, parseDictionaryDocument } from './dictionary';
+import {
+  buildDictionaryIndex,
+  dictionaryLookupKeys,
+  dictionaryShardOf,
+  parseDictionaryDocument,
+  shardDictionaryIndex,
+} from './dictionary';
 
 const entriesKey = 'entries';
+/** Pre-shard layout. Read once to migrate it, then removed. */
 const activeDictionaryKey = 'activeDictionary';
+const dictionaryMetaKey = 'dictionaryMeta';
 const reviewLogKey = 'reviewLog';
 const reviewSettingsKey = 'reviewSettings';
 const aiSettingsKey = 'aiSettings';
 const aiCredentialKey = 'aiCredential';
 let tail: Promise<unknown> = Promise.resolve();
+
+/**
+ * Raised when `storage.local` is at its quota. Chrome refuses EVERY write past
+ * that point, so a full store makes a forty-byte credential fail exactly like a
+ * multi-megabyte dictionary. It is its own type so callers can name the real
+ * cause instead of reporting the generic failure that a dead service worker,
+ * a closed port, and a genuine bug all produce.
+ */
+export class StorageQuotaExceededError extends Error {
+  constructor(cause: unknown) {
+    super('storage.local is at its quota', { cause });
+    this.name = 'StorageQuotaExceededError';
+  }
+}
+
+// Chrome words this 'Resource::kQuotaBytes quota exceeded' and Firefox 'QuotaExceededError',
+// neither of which is a stable code, so the shared substring is what there is to match on.
+function isQuotaFailure(error: unknown): boolean {
+  return error instanceof Error && /quota/i.test(error.message);
+}
+
+/** The single write path into `storage.local`, so no caller can skip the check. */
+async function setLocal(items: Record<string, unknown>): Promise<void> {
+  try {
+    await browser.storage.local.set(items);
+  } catch (error) {
+    if (isQuotaFailure(error)) throw new StorageQuotaExceededError(error);
+    throw error;
+  }
+}
 
 function enqueue<T>(operation: () => Promise<T>): Promise<T> {
   const result = tail.then(operation, operation);
@@ -65,7 +106,7 @@ export function mutateEntries<T>(
   return enqueue(async () => {
     const entries = await listEntries();
     const result = await mutator(entries);
-    await browser.storage.local.set({ [entriesKey]: entries });
+    await setLocal({ [entriesKey]: entries });
     return result;
   });
 }
@@ -76,7 +117,7 @@ function mutateEntriesConditionally<T>(
   return enqueue(async () => {
     const entries = await listEntries();
     const { commit, result } = mutator(entries);
-    if (commit) await browser.storage.local.set({ [entriesKey]: entries });
+    if (commit) await setLocal({ [entriesKey]: entries });
     return result;
   });
 }
@@ -96,57 +137,162 @@ export function patchEntry(input: PatchEntryInput): Promise<Entry | null> {
   });
 }
 
-export async function getActiveDictionary(): Promise<ActiveDictionary | undefined> {
-  return (await browser.storage.local.get(activeDictionaryKey))[activeDictionaryKey] as
-    | ActiveDictionary
-    | undefined;
-}
+const headwordShardKey = (shard: number) => `dictionaryShard:h:${shard}`;
+const inflectionShardKey = (shard: number) => `dictionaryShard:i:${shard}`;
 
-function dictionaryStatus(dictionary: ActiveDictionary | undefined): DictionaryStatus {
-  if (!dictionary) return { available: false };
+function dictionaryStatus(meta: DictionaryMeta | undefined): DictionaryStatus {
+  if (!meta) return { available: false };
 
-  const { source, attribution, activatedAt, entryCount } = dictionary;
+  const { source, attribution, activatedAt, entryCount } = meta;
   return { available: true, source, attribution, activatedAt, entryCount };
 }
 
-export async function getDictionaryStatus(): Promise<DictionaryStatus> {
-  return dictionaryStatus(await getActiveDictionary());
+async function readMeta(): Promise<DictionaryMeta | undefined> {
+  return (await browser.storage.local.get(dictionaryMetaKey))[dictionaryMetaKey] as
+    | DictionaryMeta
+    | undefined;
+}
+
+/**
+ * A shard comes back from storage as an ordinary object, so `shard.__proto__`
+ * would answer with Object.prototype for a headword a learner can legitimately
+ * look up. Every read of shard contents goes through here.
+ */
+function ownValue<T>(record: Record<string, T>, key: string): T | undefined {
+  return Object.prototype.hasOwnProperty.call(record, key) ? record[key] : undefined;
+}
+
+async function readShard<T>(key: string): Promise<Record<string, T>> {
+  return ((await browser.storage.local.get(key))[key] ?? {}) as Record<string, T>;
+}
+
+/**
+ * Writes the metadata last. A reader treats the metadata as the record that a
+ * dictionary exists, so until every shard is down there is nothing to find —
+ * an interrupted write leaves no half-readable dictionary behind.
+ */
+async function writeSharded(sharded: ShardedDictionary): Promise<void> {
+  const items: Record<string, unknown> = {};
+  for (let shard = 0; shard < sharded.meta.shardCount; shard += 1) {
+    items[headwordShardKey(shard)] = sharded.headwordShards[shard];
+    items[inflectionShardKey(shard)] = sharded.inflectionShards[shard];
+  }
+
+  await setLocal(items);
+  await setLocal({ [dictionaryMetaKey]: sharded.meta });
+}
+
+/**
+ * Rewrites a dictionary stored under the single pre-shard key, which held every
+ * headword and inflection in one value and had to be deserialized in full for
+ * any lookup — the same value that could fill `storage.local` and block every
+ * other write. The old key is removed only after the shards are safely down, so
+ * a failed rewrite is retried on the next read rather than losing the data.
+ */
+async function migrateLegacyDictionary(): Promise<DictionaryMeta | undefined> {
+  const legacy = (await browser.storage.local.get(activeDictionaryKey))[activeDictionaryKey] as
+    | ActiveDictionary
+    | undefined;
+  if (!legacy) return undefined;
+
+  const sharded = shardDictionaryIndex(legacy);
+  await writeSharded(sharded);
+  await browser.storage.local.remove(activeDictionaryKey);
+  return sharded.meta;
+}
+
+/**
+ * The one entry point that guarantees callers see the sharded layout, whichever
+ * layout the data was last written in.
+ */
+function currentMeta(): Promise<DictionaryMeta | undefined> {
+  return enqueue(async () => await readMeta() ?? await migrateLegacyDictionary());
+}
+
+export function getDictionaryStatus(): Promise<DictionaryStatus> {
+  return currentMeta().then(dictionaryStatus);
+}
+
+/**
+ * The shards `text` could possibly match, assembled into the same shape as a
+ * whole index so `lookupDictionary` runs against it unchanged. Two rounds of
+ * reads because an inflection and the headword it resolves to are independent
+ * keys, and nothing says they share a shard.
+ */
+export async function readDictionarySlice(
+  text: string,
+): Promise<ActiveDictionary | undefined> {
+  const meta = await currentMeta();
+  if (!meta) return undefined;
+
+  const keys = dictionaryLookupKeys(text);
+  // Null-prototype, matching the whole index: assigning a '__proto__' headword
+  // into a plain object would set the object's prototype, not an entry.
+  const headwords = Object.create(null) as Record<string, DictionaryEntry>;
+  const inflections = Object.create(null) as Record<string, string>;
+
+  const shards = [...new Set(keys.map(dictionaryShardOf))];
+  const [headwordShards, inflectionShards] = await Promise.all([
+    Promise.all(shards.map((shard) => readShard<DictionaryEntry>(headwordShardKey(shard)))),
+    Promise.all(shards.map((shard) => readShard<string>(inflectionShardKey(shard)))),
+  ]);
+
+  for (const key of keys) {
+    const position = shards.indexOf(dictionaryShardOf(key));
+    const entry = ownValue(headwordShards[position], key);
+    if (entry) headwords[key] = entry;
+
+    const headwordKey = ownValue(inflectionShards[position], key);
+    if (headwordKey !== undefined) inflections[key] = headwordKey;
+  }
+
+  const unresolved = [...new Set(Object.values(inflections))]
+    .filter((key) => ownValue(headwords, key) === undefined);
+  const resolved = await Promise.all(unresolved.map(async (key) => [
+    key,
+    ownValue(await readShard<DictionaryEntry>(headwordShardKey(dictionaryShardOf(key))), key),
+  ] as const));
+  for (const [key, entry] of resolved) {
+    if (entry) headwords[key] = entry;
+  }
+
+  const { shardCount, ...rest } = meta;
+  return { ...rest, headwords, inflections };
+}
+
+function storeDictionary(
+  index: ActiveDictionary,
+): Promise<{ ok: true; status: DictionaryStatus }> {
+  return enqueue(async () => {
+    const sharded = shardDictionaryIndex(index);
+    await writeSharded(sharded);
+    await browser.storage.local.remove(activeDictionaryKey);
+    return { ok: true, status: dictionaryStatus(sharded.meta) };
+  });
 }
 
 export function importDictionary(text: string): Promise<DictionaryImportRuntimeResult> {
   const parsed = parseDictionaryDocument(text);
   if (!parsed.ok) return Promise.resolve(parsed);
 
-  const activeDictionary = buildDictionaryIndex(parsed.document, 'imported', Date.now());
-  return enqueue(async () => {
-    await browser.storage.local.set({ activeDictionary });
-    return { ok: true, status: dictionaryStatus(activeDictionary) };
-  });
+  return storeDictionary(buildDictionaryIndex(parsed.document, 'imported', Date.now()));
 }
 
-export function ensureDefaultDictionary(): Promise<DictionaryDefaultRuntimeResult> {
-  return enqueue(async () => {
-    const existing = await getActiveDictionary();
-    if (existing) return { ok: true, status: dictionaryStatus(existing) };
+export async function ensureDefaultDictionary(): Promise<DictionaryDefaultRuntimeResult> {
+  const existing = await currentMeta();
+  if (existing) return { ok: true, status: dictionaryStatus(existing) };
 
-    const loaded = await loadDefaultDictionary();
-    if (!loaded.ok) return loaded;
+  const loaded = await loadDefaultDictionary();
+  if (!loaded.ok) return loaded;
 
-    const activeDictionary = loaded.dictionary;
-    await browser.storage.local.set({ activeDictionary });
-    return { ok: true, status: dictionaryStatus(activeDictionary) };
-  });
+  return storeDictionary(loaded.dictionary);
 }
 
-export function restoreDefaultDictionary(): Promise<DictionaryDefaultRuntimeResult> {
-  return enqueue(async () => {
-    const loaded = await loadDefaultDictionary();
-    if (!loaded.ok) return loaded;
+export async function restoreDefaultDictionary(): Promise<DictionaryDefaultRuntimeResult> {
+  const loaded = await loadDefaultDictionary();
+  if (!loaded.ok) return loaded;
 
-    const activeDictionary = loaded.dictionary;
-    await browser.storage.local.set({ activeDictionary });
-    return { ok: true, status: dictionaryStatus(activeDictionary) };
-  });
+  return storeDictionary(loaded.dictionary);
 }
 
 export async function listReviewLog(): Promise<ReviewLogRecord[]> {
@@ -177,7 +323,7 @@ export function saveReviewSettings(dailyNewLimit: number): Promise<ReviewSetting
 
   return enqueue(async () => {
     const settings: ReviewSettings = { dailyNewLimit };
-    await browser.storage.local.set({ [reviewSettingsKey]: settings });
+    await setLocal({ [reviewSettingsKey]: settings });
     return { ok: true, settings };
   });
 }
@@ -280,7 +426,7 @@ export function gradeEntryCard(
     // imported dictionary is the realistic one — aborts the whole grade. There
     // is no state where a card advanced without its log record; the caller sees
     // the rejection and the learner is told the grade could not be saved.
-    await browser.storage.local.set({ [entriesKey]: entries, [reviewLogKey]: log });
+    await setLocal({ [entriesKey]: entries, [reviewLogKey]: log });
     return { ok: true, card: graded };
   });
 }
@@ -394,7 +540,7 @@ export function saveAiSettings(
 
   return enqueue(async () => {
     const settings: AiSettings = { provider: descriptor.id, model: trimmed };
-    await browser.storage.local.set({ [aiSettingsKey]: settings });
+    await setLocal({ [aiSettingsKey]: settings });
     return settings;
   });
 }
@@ -413,7 +559,7 @@ export function saveAiKey(key: string): Promise<boolean> {
   if (!trimmed) return Promise.resolve(false);
 
   return enqueue(async () => {
-    await browser.storage.local.set({ [aiCredentialKey]: trimmed });
+    await setLocal({ [aiCredentialKey]: trimmed });
     return true;
   });
 }

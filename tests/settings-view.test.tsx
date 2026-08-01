@@ -175,6 +175,41 @@ describe('SettingsView', () => {
       .toBe('No key configured');
   });
 
+  // A full store is not a typo in the field, so it must not be reported as one.
+  // "Enter an API key." next to a key the learner did type sends them editing
+  // input that was never the problem.
+  it('names a full store rather than blaming the key that was typed', async () => {
+    chrome.runtime.sendMessage = vi.fn()
+      .mockResolvedValueOnce({
+        provider: 'deepseek', model: 'deepseek-v4-flash', keyConfigured: false,
+      })
+      .mockResolvedValueOnce({ ok: false, code: 'STORAGE_QUOTA_EXCEEDED' });
+    render(<SettingsView />);
+
+    const field = await screen.findByLabelText('API key', { selector: 'input' });
+    await userEvent.type(field, 'sk-secret');
+    await userEvent.click(screen.getByRole('button', { name: 'Save key' }));
+
+    expect((await screen.findByRole('alert')).textContent)
+      .toContain('Browser storage is full');
+    expect((await screen.findByLabelText('Key status')).textContent)
+      .toBe('No key configured');
+  });
+
+  it('names a full store rather than blaming the model that was typed', async () => {
+    chrome.runtime.sendMessage = vi.fn()
+      .mockResolvedValueOnce({
+        provider: 'deepseek', model: 'deepseek-v4-flash', keyConfigured: false,
+      })
+      .mockResolvedValueOnce({ ok: false, code: 'STORAGE_QUOTA_EXCEEDED' });
+    render(<SettingsView />);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Save provider' }));
+
+    expect((await screen.findByRole('alert')).textContent)
+      .toContain('Browser storage is full');
+  });
+
   it('uses a password field so the key is not shoulder-surfed', async () => {
     chrome.runtime.sendMessage = vi.fn().mockResolvedValue({
       provider: 'openai', model: 'gpt-5.6-luna', keyConfigured: false,

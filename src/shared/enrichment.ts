@@ -136,13 +136,21 @@ export type ClearEnrichmentResult =
   | { ok: true }
   | { ok: false; code: EnrichmentErrorCode };
 
+/**
+ * A full `storage.local` refuses every write, so saving a provider or a key can
+ * fail for a reason that has nothing to do with what was typed. It is a
+ * separate code because the remedy is different: the learner has to free space,
+ * not correct the field.
+ */
+export type AiWriteErrorCode = 'INVALID_AI_SETTING' | 'STORAGE_QUOTA_EXCEEDED';
+
 export type AiSettingsResult =
   | { ok: true; settings: AiSettingsView }
-  | { ok: false; code: 'INVALID_AI_SETTING' };
+  | { ok: false; code: AiWriteErrorCode };
 
 export type AiKeyResult =
   | { ok: true }
-  | { ok: false; code: 'INVALID_AI_SETTING' };
+  | { ok: false; code: AiWriteErrorCode };
 
 export type EnrichmentRuntimeRequest =
   | { type: 'translate-entry'; entryId: string }

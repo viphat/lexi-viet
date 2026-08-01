@@ -8,6 +8,7 @@ import type {
   DictionaryLookupResult,
   DictionarySense,
   DictionarySource,
+  ShardedDictionary,
 } from '../shared/dictionary';
 import { normalizeWordPhrase } from './normalize';
 
@@ -150,6 +151,76 @@ export function buildDictionaryIndex(
     headwords,
     inflections,
   };
+}
+
+/**
+ * Fixed, and recorded in the metadata alongside the data it placed. A full
+ * English-Vietnamese dictionary lands around 70 KB per shard, so a lookup reads
+ * a few hundred kilobytes instead of the whole index.
+ */
+export const dictionaryShardCount = 256;
+
+/**
+ * FNV-1a. Any stable hash would do; what matters is that it is deterministic
+ * across sessions — a key must land in the shard it was written to — and that
+ * it spreads keys evenly, since one oversized shard would undo the split.
+ */
+export function dictionaryShardOf(key: string): number {
+  let hash = 0x811c9dc5;
+  for (let position = 0; position < key.length; position += 1) {
+    hash ^= key.charCodeAt(position);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash % dictionaryShardCount;
+}
+
+export function shardDictionaryIndex(index: ActiveDictionary): ShardedDictionary {
+  const headwordShards: Record<number, Record<string, DictionaryEntry>> = {};
+  const inflectionShards: Record<number, Record<string, string>> = {};
+
+  for (let shard = 0; shard < dictionaryShardCount; shard += 1) {
+    headwordShards[shard] = emptyRecord<DictionaryEntry>();
+    inflectionShards[shard] = emptyRecord<string>();
+  }
+
+  for (const key of Object.keys(index.headwords)) {
+    headwordShards[dictionaryShardOf(key)][key] = index.headwords[key];
+  }
+  for (const key of Object.keys(index.inflections)) {
+    inflectionShards[dictionaryShardOf(key)][key] = index.inflections[key];
+  }
+
+  return {
+    meta: {
+      format: index.format,
+      version: index.version,
+      source: index.source,
+      attribution: index.attribution,
+      activatedAt: index.activatedAt,
+      entryCount: index.entryCount,
+      shardCount: dictionaryShardCount,
+    },
+    headwordShards,
+    inflectionShards,
+  };
+}
+
+/**
+ * Every key `lookupDictionary` can probe for this text, so a caller can read
+ * just those shards and hand back a slice the lookup cannot tell apart from the
+ * whole index. Kept beside the lookup deliberately: if one learns to probe a
+ * new key and the other does not, a sliced lookup starts missing matches.
+ */
+export function dictionaryLookupKeys(text: string): string[] {
+  const trimmed = text.trim();
+  if (trimmed.length === 0) return [];
+
+  const keys = new Set<string>([normalizeWordPhrase(text)]);
+  const components = trimmed.split(/\s+/);
+  if (components.length > 1) {
+    for (const component of components) keys.add(normalizeWordPhrase(component));
+  }
+  return [...keys];
 }
 
 function readOwn<T>(record: Record<string, T>, key: string): T | undefined {

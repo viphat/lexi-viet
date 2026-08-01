@@ -11,7 +11,6 @@ import {
   getAiKey,
   getAiSettings,
   getEntry,
-  getActiveDictionary,
   getDictionaryStatus,
   getReviewSettings,
   gradeEntryCard,
@@ -19,12 +18,14 @@ import {
   listEntries,
   listReviewLog,
   patchEntry,
+  readDictionarySlice,
   readEnrichmentTarget,
   removeCloze,
   restoreDefaultDictionary,
   saveAiKey,
   saveAiSettings,
   saveReviewSettings,
+  StorageQuotaExceededError,
   writeAiAnnotation,
   writeGoogleTranslation,
 } from '../src/lib/entry-store';
@@ -71,6 +72,26 @@ async function hasHostPermission(origin: string): Promise<boolean> {
   }
 }
 
+/**
+ * Turns a full store into a reported code rather than a thrown rejection. A
+ * rejection here closes the message port, and the dashboard cannot distinguish
+ * that from a terminated service worker — which is how a dictionary filling
+ * `storage.local` surfaced as an unexplained "Could not save the key". Anything
+ * that is not a quota failure still throws: only the known cause gets a name.
+ */
+async function quotaAware<T>(
+  operation: () => Promise<T>,
+): Promise<T | { ok: false; code: 'STORAGE_QUOTA_EXCEEDED' }> {
+  try {
+    return await operation();
+  } catch (error) {
+    if (error instanceof StorageQuotaExceededError) {
+      return { ok: false, code: 'STORAGE_QUOTA_EXCEEDED' };
+    }
+    throw error;
+  }
+}
+
 async function aiSettingsView(): Promise<AiSettingsView> {
   const [settings, key] = await Promise.all([getAiSettings(), getAiKey()]);
   return { ...settings, keyConfigured: key !== '' };
@@ -108,9 +129,10 @@ export async function handleRequest(
       const ensured = await ensureDefaultDictionary();
       if (!ensured.ok) return ensured;
 
-      const dictionary = await getActiveDictionary();
-      if (!dictionary) return { ok: false, code: 'DEFAULT_UNAVAILABLE' };
-      return lookupDictionary(dictionary, entryResult.entry.text);
+      // Only the shards this text could match, never the whole dictionary.
+      const slice = await readDictionarySlice(entryResult.entry.text);
+      if (!slice) return { ok: false, code: 'DEFAULT_UNAVAILABLE' };
+      return lookupDictionary(slice, entryResult.entry.text);
     }
     case 'play-pronunciation': {
       const entryResult = await getWordEntry(request.entryId);
@@ -192,15 +214,16 @@ export async function handleRequest(
       return clearEnrichment(request.entryId, request.slot);
     case 'ai-settings':
       return aiSettingsView();
-    case 'update-ai-settings': {
-      const saved = await saveAiSettings(request.provider, request.model);
-      if (!saved) return { ok: false, code: 'INVALID_AI_SETTING' };
-      return { ok: true, settings: await aiSettingsView() };
-    }
+    case 'update-ai-settings':
+      return quotaAware(async () => {
+        const saved = await saveAiSettings(request.provider, request.model);
+        if (!saved) return { ok: false, code: 'INVALID_AI_SETTING' };
+        return { ok: true, settings: await aiSettingsView() };
+      });
     case 'set-ai-key':
-      return await saveAiKey(request.key)
+      return quotaAware(async () => (await saveAiKey(request.key)
         ? { ok: true }
-        : { ok: false, code: 'INVALID_AI_SETTING' };
+        : { ok: false, code: 'INVALID_AI_SETTING' }));
     case 'clear-ai-key':
       await clearAiKey();
       return { ok: true };

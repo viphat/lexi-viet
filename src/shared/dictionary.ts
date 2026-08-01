@@ -26,6 +26,33 @@ export interface DictionaryDocumentV1 {
   entries: DictionaryEntry[];
 }
 
+/**
+ * Everything `DictionaryStatus` needs, and nothing that scales with the number
+ * of entries. It is stored on its own so showing a headword count costs a
+ * couple of hundred bytes instead of a read of the entire dictionary.
+ */
+export interface DictionaryMeta {
+  format: 'lexiviet.dictionary';
+  version: 1;
+  source: DictionarySource;
+  attribution: DictionaryAttribution;
+  activatedAt: number;
+  entryCount: number;
+  /** Recorded with the data: a lookup must use the layout the data was written in. */
+  shardCount: number;
+}
+
+/**
+ * A dictionary split for storage. Every shard is present, empty ones included,
+ * so writing a new dictionary cannot leave an old one's entries behind in a
+ * bucket that would otherwise go untouched.
+ */
+export interface ShardedDictionary {
+  meta: DictionaryMeta;
+  headwordShards: Record<number, Record<string, DictionaryEntry>>;
+  inflectionShards: Record<number, Record<string, string>>;
+}
+
 export interface ActiveDictionary {
   format: 'lexiviet.dictionary';
   version: 1;
