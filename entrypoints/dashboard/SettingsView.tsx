@@ -118,65 +118,70 @@ export function SettingsView() {
 
   return (
     <section className="settings-view" aria-label="Settings">
-      <h2>AI provider</h2>
-      <label>
-        Provider
-        <select
-          value={provider}
-          onChange={(event) => setProvider(event.target.value as AiProviderId)}
-        >
-          {aiProviders.map(({ id, label }) => (
-            <option key={id} value={id}>{label}</option>
-          ))}
-        </select>
-      </label>
-      <label>
-        Model
-        <input value={model} onChange={(event) => setModel(event.target.value)} />
-      </label>
-      <p className="settings-hint">
-        Model names change over time. If a request is rejected, check the
-        provider&apos;s current model list and update this field.
-      </p>
-      <button type="button" onClick={() => void saveProvider()}>Save provider</button>
-
-      <h2>API key</h2>
-      {/*
-        Write-only by design: the stored key is never rendered, so it cannot be
-        read out of the dashboard or captured in a screenshot. It is also stored
-        unencrypted in extension local storage, which the hint states plainly.
-      */}
-      <p aria-label="Key status">
-        {keyConfigured ? 'Key configured' : 'No key configured'}
-      </p>
-      <label>
-        API key
-        <input
-          type="password"
-          value={key}
-          autoComplete="off"
-          onChange={(event) => setKey(event.target.value)}
-        />
-      </label>
-      <p className="settings-hint">
-        Your key is stored on this device only and is never displayed again. It is
-        not encrypted at rest, so anyone with access to your browser profile
-        directory could read it.
-      </p>
-      <div className="settings-actions">
-        <button type="button" onClick={() => void saveKey()}>Save key</button>
-        <button type="button" disabled={!keyConfigured} onClick={() => void removeKey()}>
-          Remove key
-        </button>
-      </div>
-      {feedback && (
-        <p
-          className={feedback.kind === 'error' ? 'error' : 'success'}
-          role={feedback.kind === 'error' ? 'alert' : 'status'}
-        >
-          {feedback.message}
+      <section className="settings-surface" aria-labelledby="provider-heading">
+        <h2 id="provider-heading">AI provider</h2>
+        <label>
+          Provider
+          <select
+            value={provider}
+            onChange={(event) => setProvider(event.target.value as AiProviderId)}
+          >
+            {aiProviders.map(({ id, label }) => (
+              <option key={id} value={id}>{label}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Model
+          <input value={model} onChange={(event) => setModel(event.target.value)} />
+        </label>
+        <p className="settings-hint">
+          Model names change over time. If a request is rejected, check the
+          provider&apos;s current model list and update this field.
         </p>
-      )}
+        <button type="button" onClick={() => void saveProvider()}>Save provider</button>
+      </section>
+
+      <section className="settings-surface" aria-label="API key">
+        <h2>API key</h2>
+        {/*
+          Write-only by design: the stored key is never rendered, so it cannot be
+          read out of the dashboard or captured in a screenshot. It is also stored
+          unencrypted in extension local storage, which the hint states plainly.
+        */}
+        <p aria-label="Key status">
+          {keyConfigured ? 'Key configured' : 'No key configured'}
+        </p>
+        <label>
+          API key
+          <input
+            type="password"
+            value={key}
+            autoComplete="off"
+            onChange={(event) => setKey(event.target.value)}
+          />
+        </label>
+        {/* Informed consent stays visible: never a tooltip, never collapsed. */}
+        <p className="settings-hint">
+          Your key is stored on this device only and is never displayed again. It is
+          not encrypted at rest, so anyone with access to your browser profile
+          directory could read it.
+        </p>
+        <div className="settings-actions">
+          <button type="button" onClick={() => void saveKey()}>Save key</button>
+          <button type="button" disabled={!keyConfigured} onClick={() => void removeKey()}>
+            Remove key
+          </button>
+        </div>
+        {feedback && (
+          <p
+            className={feedback.kind === 'error' ? 'error' : 'success'}
+            role={feedback.kind === 'error' ? 'alert' : 'status'}
+          >
+            {feedback.message}
+          </p>
+        )}
+      </section>
     </section>
   );
 }

@@ -27,6 +27,29 @@ afterEach(() => {
 });
 
 describe('StatisticsView', () => {
+  it('groups learning metrics before the operational review limit', async () => {
+    chrome.runtime.sendMessage = vi.fn()
+      .mockResolvedValueOnce(stats())
+      .mockResolvedValueOnce({ dailyNewLimit: 20 });
+    render(<StatisticsView />);
+
+    expect(await screen.findByRole('region', { name: 'Learning overview' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Review settings' })).toBeTruthy();
+  });
+
+  // The design forbids a bar being the only carrier of a count. The due
+  // forecast already prints its seven pairs; this history printed none, and a
+  // `title` tooltip is neither visible nor keyboard-reachable.
+  it('prints every reviews-per-day count as visible text beside the bars', async () => {
+    chrome.runtime.sendMessage = vi.fn()
+      .mockResolvedValueOnce(stats())
+      .mockResolvedValueOnce({ dailyNewLimit: 20 });
+    render(<StatisticsView />);
+
+    const counts = await screen.findByRole('list', { name: 'Reviews per day counts' });
+    expect(within(counts).getAllByRole('listitem')).toHaveLength(30);
+  });
+
   it('reports due load, state counts, pass rate, and streak', async () => {
     chrome.runtime.sendMessage = vi.fn()
       .mockResolvedValueOnce(stats())

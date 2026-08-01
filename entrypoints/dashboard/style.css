@@ -153,11 +153,17 @@ button:disabled { cursor: not-allowed; opacity: .65; }
 blockquote { margin: .25rem 0; color: var(--muted); }
 .error { color: var(--danger); font-weight: 600; }
 .success { color: var(--success); font-weight: 600; }
+@media (max-width: 980px) {
+  .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
 @media (max-width: 720px) {
   .dashboard-shell { padding: 1rem 1rem 2rem; }
   .collection-filters, .dashboard-content, .dictionary-manager { grid-template-columns: 1fr; }
   .dashboard-hero { align-items: flex-start; flex-direction: column; padding: 1.25rem; }
   .dashboard-hero h1 { font-size: 1.6rem; }
+  .metrics, .state-groups { grid-template-columns: 1fr; }
+  .review-prompt { font-size: 1.35rem; }
 }
 .dashboard-tabs {
   display: flex;
@@ -326,30 +332,87 @@ blockquote { margin: .25rem 0; color: var(--muted); }
 .review-empty p { margin: 0 0 .5rem; }
 .review-empty p:last-child { margin-bottom: 0; }
 
-.metrics,
+.statistics-view { display: grid; gap: 1.5rem; }
+.statistics-overview { display: grid; gap: 1.5rem; }
+.statistics-overview h3 { color: var(--sky-950); margin: 0 0 .75rem; }
+
+/* Four across, wrapping to two and then one. */
+.metrics {
+  display: grid;
+  gap: .85rem;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 0;
+}
+
+.metric {
+  background: var(--surface);
+  border: 1px solid #dbe7f2;
+  border-radius: .9rem;
+  box-shadow: 0 1px 2px rgb(23 59 91 / 6%);
+  padding: .9rem 1rem;
+}
+
+.state-groups {
+  display: grid;
+  gap: .85rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.state-group, .chart-panel, .review-settings-surface, .settings-surface {
+  background: var(--surface);
+  border: 1px solid #dbe7f2;
+  border-radius: .9rem;
+  box-shadow: 0 1px 2px rgb(23 59 91 / 6%);
+  padding: 1.1rem;
+}
+
+.state-group h4 { color: var(--sky-950); font-size: .95rem; margin: 0 0 .6rem; }
+
 .state-counts {
   display: flex;
   flex-wrap: wrap;
   gap: 1rem;
-  margin: 0 0 1rem;
+  margin: 0;
 }
 
 .metrics dt,
 .state-counts dt {
-  color: #57606a;
+  color: var(--muted);
   font-size: 0.8rem;
+  font-weight: 600;
 }
 
 .metrics dd,
 .state-counts dd {
+  color: var(--sky-950);
   font-size: 1.4rem;
+  font-weight: 700;
   margin: 0;
 }
 
+.chart-panel h3 { margin-top: 0; }
+
 .day-counts {
   list-style: none;
+  margin: 0;
   padding: 0;
 }
+
+/* Thirty visible pairs stay quiet under the bars instead of becoming a tall
+   column. Visible text, deliberately: not clipped, not hidden, not a
+   disclosure — any of those would put the count back behind the bar. */
+.day-counts--inline {
+  color: var(--muted);
+  column-gap: .75rem;
+  display: flex;
+  flex-wrap: wrap;
+  font-size: .8rem;
+  row-gap: .15rem;
+}
+
+.review-settings-surface { display: grid; gap: .6rem; justify-items: start; max-width: 30rem; }
+.review-settings-surface h3 { color: var(--sky-950); margin: 0; }
+.review-settings-surface label { width: 100%; }
 
 .review-days {
   align-items: flex-end;
@@ -362,7 +425,7 @@ blockquote { margin: .25rem 0; color: var(--muted); }
 }
 
 .review-days li {
-  background: #f6f8fa;
+  background: var(--sky-100);
   display: flex;
   align-items: flex-end;
   flex: 1;
@@ -371,7 +434,7 @@ blockquote { margin: .25rem 0; color: var(--muted); }
 }
 
 .review-day-bar {
-  background: #0969da;
+  background: var(--sky-700);
   display: block;
   min-height: 1px;
   width: 100%;
@@ -407,19 +470,25 @@ blockquote { margin: .25rem 0; color: var(--muted); }
 
 .settings-view {
   display: grid;
-  gap: 0.5rem;
-  max-width: 30rem;
+  gap: 1.25rem;
+  max-width: 34rem;
 }
 
+.settings-surface { display: grid; gap: .65rem; justify-items: start; }
+.settings-surface h2 { color: var(--sky-950); font-size: 1.15rem; margin: 0; }
+.settings-surface label { width: 100%; }
+.settings-surface > button { margin-top: .25rem; }
+
 .settings-hint {
-  color: #57606a;
+  color: var(--muted);
   font-size: 0.85rem;
   font-weight: 400;
-  margin: 0 0 0.5rem;
+  margin: 0;
 }
 
 .settings-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.5rem;
 }
 

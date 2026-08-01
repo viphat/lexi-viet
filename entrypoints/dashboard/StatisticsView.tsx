@@ -59,19 +59,34 @@ function isReviewStatistics(value: unknown): value is ReviewStatistics {
 function ReviewsPerDay({ days }: { days: DayCount[] }) {
   const busiest = days.reduce((most, day) => Math.max(most, day.count), 0);
   return (
-    <ul className="review-days" aria-label="Reviews per day over the last 30 days">
-      {days.map((day) => {
-        const date = new Date(day.day).toLocaleDateString();
-        return (
-          <li key={day.day} aria-label={`${date}: ${day.count}`} title={`${date}: ${day.count}`}>
-            <span
-              className="review-day-bar"
-              style={{ height: busiest === 0 ? 0 : `${(day.count / busiest) * 100}%` }}
-            />
+    <>
+      <ul className="review-days" aria-label="Reviews per day over the last 30 days">
+        {days.map((day) => {
+          const date = new Date(day.day).toLocaleDateString();
+          return (
+            <li key={day.day} aria-label={`${date}: ${day.count}`} title={`${date}: ${day.count}`}>
+              <span
+                className="review-day-bar"
+                style={{ height: busiest === 0 ? 0 : `${(day.count / busiest) * 100}%` }}
+              />
+            </li>
+          );
+        })}
+      </ul>
+      {/*
+        A bar can never be the only carrier of a count. The due forecast
+        already prints its pairs as visible text; a `title` tooltip on the bars
+        above is neither visible nor keyboard-reachable, so the same pairs are
+        printed here. Same `days` prop, no extra request.
+      */}
+      <ul className="day-counts day-counts--inline" aria-label="Reviews per day counts">
+        {days.map((day) => (
+          <li key={day.day}>
+            {new Date(day.day).toLocaleDateString()}: {day.count}
           </li>
-        );
-      })}
-    </ul>
+        ))}
+      </ul>
+    </>
   );
 }
 
@@ -133,7 +148,7 @@ export function StatisticsView() {
       {error && <p className="error" role="alert">{error}</p>}
       {notice && <p className="success" role="status">{notice}</p>}
       {stats && (
-        <>
+        <section className="statistics-overview" aria-label="Learning overview">
           <dl className="metrics">
             <Metric label="Due now">{stats.dueNow}</Metric>
             <Metric label="Due in the next 7 days">
@@ -152,33 +167,49 @@ export function StatisticsView() {
             <p>The review log is at its cap, so older reviews are dropped as new ones arrive and this may not be a lifetime total.</p>
           )}
           <h3>Cards by state</h3>
-          <StateCounts title="Words" counts={stats.words} />
-          <StateCounts title="Clozes" counts={stats.clozes} />
-          <h3>Due forecast</h3>
-          <ul className="day-counts">
-            {stats.forecast.map((day) => (
-              <li key={day.day}>
-                {new Date(day.day).toLocaleDateString()}: {day.count}
-              </li>
-            ))}
-          </ul>
-          <h3>Reviews per day</h3>
-          <ReviewsPerDay days={stats.reviewsPerDay} />
-        </>
+          <div className="state-groups">
+            <div className="state-group">
+              <h4>Words</h4>
+              <StateCounts title="Words" counts={stats.words} />
+            </div>
+            <div className="state-group">
+              <h4>Clozes</h4>
+              <StateCounts title="Clozes" counts={stats.clozes} />
+            </div>
+          </div>
+          <div className="chart-panel">
+            <h3>Due forecast</h3>
+            <ul className="day-counts">
+              {stats.forecast.map((day) => (
+                <li key={day.day}>
+                  {new Date(day.day).toLocaleDateString()}: {day.count}
+                </li>
+              ))}
+            </ul>
+          </div>
+          <div className="chart-panel">
+            <h3>Reviews per day</h3>
+            <ReviewsPerDay days={stats.reviewsPerDay} />
+          </div>
+        </section>
       )}
-      <h3>Review settings</h3>
-      <label>
-        Daily new-card limit
-        <input
-          type="number"
-          min={0}
-          max={500}
-          step={1}
-          value={limit}
-          onChange={(event) => setLimit(event.target.value)}
-        />
-      </label>
-      <button type="button" onClick={() => void saveLimit()}>Save limit</button>
+      {/* An operational control, kept apart so it does not compete with the
+          learning insight above it. */}
+      <section className="review-settings-surface" aria-label="Review settings">
+        <h3>Review settings</h3>
+        <label>
+          Daily new-card limit
+          <input
+            type="number"
+            min={0}
+            max={500}
+            step={1}
+            value={limit}
+            onChange={(event) => setLimit(event.target.value)}
+          />
+        </label>
+        <button type="button" onClick={() => void saveLimit()}>Save limit</button>
+      </section>
     </section>
   );
 }
