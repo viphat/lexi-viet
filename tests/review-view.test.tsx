@@ -70,6 +70,20 @@ afterEach(() => {
 });
 
 describe('ReviewView', () => {
+  it('states the queue context in words and keeps Show answer as the only pre-reveal action', async () => {
+    chrome.runtime.sendMessage = vi.fn().mockResolvedValue(queue({
+      cards: [wordCard], dueCount: 3, newAdmitted: 1, newAllowanceRemaining: 19,
+    }));
+    const { container } = render(<ReviewView />);
+
+    expect(await screen.findByText(
+      '3 due · 1 new in this session · 19 new still allowed today',
+    )).toBeTruthy();
+    expect(container.querySelector('.review-progress')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Show answer' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Good' })).toBeNull();
+  });
+
   it('reports an empty queue with the next due time', async () => {
     chrome.runtime.sendMessage = vi.fn()
       .mockResolvedValue(queue({ nextDue: Date.UTC(2026, 6, 29, 8, 0, 0) }));

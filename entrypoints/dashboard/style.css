@@ -226,39 +226,105 @@ blockquote { margin: .25rem 0; color: var(--muted); }
   font-size: 0.9rem;
 }
 
+/* A centered, distraction-free study surface with a comfortable reading
+   width. Nothing here is new review data — only the existing counts, prompt,
+   and controls, given a calmer hierarchy. */
+.review-view {
+  margin: 0 auto;
+  max-width: 44rem;
+}
+
+.review-header h2 {
+  color: var(--sky-950);
+  margin: 0 0 .75rem;
+}
+
 .review-controls {
-  align-items: baseline;
+  align-items: flex-end;
   display: flex;
-  gap: 1rem;
+  flex-wrap: wrap;
+  gap: .75rem 1.5rem;
   justify-content: space-between;
+  margin-bottom: 1.25rem;
 }
 
-.review-counts {
-  color: #57606a;
-  font-size: 0.9rem;
+.review-controls label { max-width: 14rem; }
+
+.review-progress {
+  color: var(--muted);
+  font-size: 0.92rem;
+  font-weight: 600;
+  margin: 0;
 }
 
-.review-card {
-  border: 1px solid #d0d7de;
-  border-radius: 6px;
-  padding: 1rem;
+.review-stage { display: grid; gap: 1rem; }
+
+.review-card, .review-empty {
+  background: var(--surface);
+  border: 1px solid #dbe7f2;
+  border-radius: 1rem;
+  box-shadow: 0 2px 8px rgb(23 59 91 / 7%);
+  padding: 1.5rem;
 }
 
 .review-card-kind {
-  color: #57606a;
-  font-size: 0.8rem;
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: .08em;
+  margin-top: 0;
   text-transform: uppercase;
 }
 
 .review-prompt {
-  font-size: 1.3rem;
-  line-height: 1.5;
+  font-size: 1.6rem;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.review-prompt mark {
+  background: var(--sky-100);
+  border-radius: .3rem;
+  color: var(--sky-950);
+  padding: 0 .2rem;
+}
+
+.review-primary-action {
+  font-size: 1.05rem;
+  padding: .7rem 1.4rem;
+  width: 100%;
 }
 
 .review-grades {
   display: flex;
-  gap: 0.5rem;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin-top: 1.25rem;
 }
+
+/* Equal widths and full labels. Emphasis rises across the four grades through
+   fill and border weight, never through hue alone. */
+.review-grade {
+  flex: 1 1 6rem;
+  min-width: 5.5rem;
+  text-align: center;
+}
+
+.review-grade--again, .review-grade--hard {
+  background: var(--surface);
+  border-color: #b3c6d8;
+  color: var(--sky-950);
+}
+
+.review-grade--again:hover, .review-grade--hard:hover {
+  background: var(--sky-100);
+}
+
+.review-grade--good { background: var(--sky-700); }
+.review-grade--easy { background: var(--sky-950); border-color: var(--sky-950); }
+
+.review-empty p { margin: 0 0 .5rem; }
+.review-empty p:last-child { margin-bottom: 0; }
 
 .metrics,
 .state-counts {
