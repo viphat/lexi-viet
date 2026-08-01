@@ -226,6 +226,9 @@ export function ReviewView() {
 
   return (
     <section className="review-view" aria-label="Review">
+      <div className="review-header">
+        <h2>Review</h2>
+      </div>
       <div className="review-controls">
         <label>
           Card type
@@ -246,13 +249,17 @@ export function ReviewView() {
           </select>
         </label>
         {queue && (
-          <p className="review-counts">
+          // The progress cue is this sentence restyled, not a new number: it
+          // carries its meaning in visible words and needs no `aria-label`,
+          // which a browser would discard on a `p` anyway.
+          <p className="review-progress">
             {queue.dueCount} due · {queue.newAdmitted} new in this session ·
             {' '}{queue.newAllowanceRemaining} new still allowed today
           </p>
         )}
       </div>
       {error && <p className="error" role="alert">{error}</p>}
+      <div className="review-stage">
       {current ? (
         <article className="review-card">
           <p className="review-card-kind">
@@ -287,14 +294,26 @@ export function ReviewView() {
               )}
               <div className="review-grades">
                 {reviewGrades.map((value) => (
-                  <button key={value} type="button" onClick={() => void grade(value)} disabled={grading}>
+                  <button
+                    className={`review-grade review-grade--${value}`}
+                    key={value}
+                    type="button"
+                    onClick={() => void grade(value)}
+                    disabled={grading}
+                  >
                     {gradeLabels[value]}
                   </button>
                 ))}
               </div>
             </>
           ) : (
-            <button type="button" onClick={() => setRevealed(true)}>Show answer</button>
+            <button
+              className="review-primary-action"
+              type="button"
+              onClick={() => setRevealed(true)}
+            >
+              Show answer
+            </button>
           )}
         </article>
       ) : (
@@ -315,6 +334,7 @@ export function ReviewView() {
           )}
         </div>
       )}
+      </div>
     </section>
   );
 }

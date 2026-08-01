@@ -1,13 +1,72 @@
-:root { color: #172033; background: #f5f7fb; font-family: Inter, ui-sans-serif, system-ui, sans-serif; }
-* { box-sizing: border-box; }
-body { margin: 0; min-width: 18rem; }
-button { cursor: pointer; border: 1px solid #174d86; border-radius: .4rem; background: #1d5fa7; color: white; padding: .6rem .8rem; font: inherit; }
-button:hover { background: #174d86; }
-button.secondary { background: white; color: #174d86; }
-button:disabled { cursor: wait; opacity: .7; }
-button:focus-visible { outline: 3px solid #0b70d1; outline-offset: 2px; }
-.popup-shell { display: grid; gap: 1rem; padding: 1rem; }
-.popup-shell h1, .popup-shell p { margin: 0; }
-.popup-shell > p:not([role]) { color: #53627a; }
+/* Tokens, base element rules, and focus treatment come from
+   ../shared/blue-horizon.css, which is imported before this file. The legacy
+   `:root`/`button` base block that used to live here is deliberately gone: it
+   would have overridden every Blue Horizon token and left both capture
+   buttons looking identical. */
+body { min-width: 18rem; }
+
+.popup-hero {
+  background: linear-gradient(135deg, var(--sky-950), var(--sky-500));
+  color: var(--surface);
+  padding: .9rem 1rem 1rem;
+}
+
+.popup-hero h1 { font-size: 1.25rem; margin: 0; }
+.popup-hero p { color: var(--sky-100); font-size: .85rem; margin: .2rem 0 0; }
+
+.popup-shell {
+  background: var(--surface);
+  display: grid;
+  gap: 1rem;
+  padding: 1rem;
+}
+
 .actions { display: grid; gap: .6rem; }
-@media (max-width: 320px) { body { min-width: 0; } .popup-shell { padding: .75rem; } }
+
+.actions button {
+  border: 1px solid var(--sky-950);
+  border-radius: .5rem;
+  cursor: pointer;
+  font-weight: 600;
+  padding: .7rem .8rem;
+}
+
+/* Save word: the primary action. */
+.actions button:nth-child(1) {
+  background: var(--sky-700);
+  color: var(--surface);
+}
+
+.actions button:nth-child(1):hover { background: var(--sky-950); }
+
+/* Save sentence: complementary, not secondary in capability. Same height and
+   target as Save word, mist-filled with a full-strength blue border. */
+.actions button:nth-child(2) {
+  background: var(--sky-100);
+  color: var(--sky-950);
+}
+
+.actions button:nth-child(2):hover { background: #cfe8f8; }
+
+/* Open dashboard: genuinely low emphasis. */
+.actions button.secondary {
+  background: none;
+  border-color: transparent;
+  color: var(--sky-700);
+  padding: .45rem .8rem;
+  text-decoration: underline;
+}
+
+.actions button.secondary:hover { background: var(--mist-50); }
+
+button:disabled { cursor: wait; opacity: .7; }
+
+/* Status text carries its meaning in words; colour is an addition, never the
+   signal on its own, and no visual asset is required. */
+.popup-feedback { color: var(--muted); font-size: .9rem; margin: 0; }
+
+@media (max-width: 320px) {
+  body { min-width: 0; }
+  .popup-hero { padding: .75rem; }
+  .popup-shell { padding: .75rem; }
+}

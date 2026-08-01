@@ -18,6 +18,16 @@ afterEach(() => {
 });
 
 describe('SettingsView', () => {
+  it('keeps the local credential storage warning visible in its own settings surface', async () => {
+    chrome.runtime.sendMessage = vi.fn().mockResolvedValue({
+      provider: 'openai', model: 'gpt-5.6-luna', keyConfigured: false,
+    });
+    render(<SettingsView />);
+
+    expect(await screen.findByRole('region', { name: 'API key' })).toBeTruthy();
+    expect(screen.getByText(/not encrypted at rest/i)).toBeTruthy();
+  });
+
   it('loads the stored provider, model, and credential status', async () => {
     chrome.runtime.sendMessage = vi.fn().mockResolvedValue({
       provider: 'deepseek', model: 'deepseek-v4-flash', keyConfigured: true,
@@ -145,7 +155,9 @@ describe('SettingsView', () => {
       .mockResolvedValueOnce({ ok: true });
     render(<SettingsView />);
 
-    const field = await screen.findByLabelText('API key');
+    // The credential surface is a region named "API key" and the field inside
+    // it keeps that same visible label, so the query has to name the control.
+    const field = await screen.findByLabelText('API key', { selector: 'input' });
     await userEvent.type(field, 'sk-secret');
     await userEvent.click(screen.getByRole('button', { name: 'Save key' }));
 
@@ -169,7 +181,7 @@ describe('SettingsView', () => {
     });
     render(<SettingsView />);
 
-    expect((await screen.findByLabelText('API key') as HTMLInputElement).type)
+    expect((await screen.findByLabelText('API key', { selector: 'input' }) as HTMLInputElement).type)
       .toBe('password');
   });
 

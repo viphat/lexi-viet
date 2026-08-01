@@ -197,8 +197,8 @@ export function EnrichmentPanel(
   });
 
   return (
-    <section className="enrichment" aria-labelledby="enrichment-heading">
-      <h3 id="enrichment-heading">Vietnamese</h3>
+    <section className="entry-section enrichment" aria-labelledby="enrichment-heading">
+      <h3 className="entry-section__heading" id="enrichment-heading">Vietnamese</h3>
       <div className="enrichment-actions">
         {entry.googleTranslation ? (
           <button type="button" disabled={busy} onClick={() => clear('google')}>

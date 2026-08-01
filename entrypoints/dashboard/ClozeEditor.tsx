@@ -80,8 +80,8 @@ export function ClozeEditor({
   };
 
   return (
-    <section className="cloze-editor" aria-labelledby="cloze-heading">
-      <h3 id="cloze-heading">Clozes</h3>
+    <section className="entry-section cloze-editor" aria-labelledby="cloze-heading">
+      <h3 className="entry-section__heading" id="cloze-heading">Clozes</h3>
       <p>Select neighbouring words to blank, then add the cloze.</p>
       <div className="cloze-tokens">
         {tokens.map((token, index) => {

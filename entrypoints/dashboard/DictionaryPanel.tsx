@@ -176,8 +176,8 @@ export function DictionaryPanel({
   };
 
   return (
-    <section className="dictionary-manager" aria-labelledby="dictionary-heading">
-      <div>
+    <section className="dictionary-manager dictionary-manager--compact" aria-labelledby="dictionary-heading">
+      <div className="dictionary-manager__status">
         <h2 id="dictionary-heading">Dictionary</h2>
         {status?.available ? (
           <dl className="dictionary-status">

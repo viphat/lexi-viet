@@ -38,15 +38,22 @@ export function PopupApp() {
   };
 
   return (
-    <main className="popup-shell">
-      <h1>LexiViet</h1>
-      <p>Save the selected text from this page.</p>
-      <div className="actions">
-        <button type="button" onClick={() => void capture('word')} disabled={isSaving}>Save word</button>
-        <button type="button" onClick={() => void capture('sentence')} disabled={isSaving}>Save sentence</button>
-        <button type="button" className="secondary" onClick={() => void openDashboard()}>Open dashboard</button>
-      </div>
-      <p role="status">{feedback}</p>
-    </main>
+    // The header sits outside `main` on purpose. A `header` descended from
+    // `main` is not a banner in any browser, and role `generic` would discard
+    // the name with it.
+    <>
+      <header className="popup-hero" aria-label="LexiViet capture">
+        <h1>LexiViet</h1>
+        <p>Save the selected text from this page.</p>
+      </header>
+      <main className="popup-shell">
+        <div className="actions" role="group" aria-label="Capture actions">
+          <button type="button" onClick={() => void capture('word')} disabled={isSaving}>Save word</button>
+          <button type="button" onClick={() => void capture('sentence')} disabled={isSaving}>Save sentence</button>
+          <button type="button" className="secondary" onClick={() => void openDashboard()}>Open dashboard</button>
+        </div>
+        <p className="popup-feedback" role="status">{feedback}</p>
+      </main>
+    </>
   );
 }
