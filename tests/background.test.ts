@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
-import { handleRequest, handleRuntimeRequest } from '../entrypoints/background';
+import { handleCaptureGesture, handleRequest, handleRuntimeRequest } from '../entrypoints/background';
 import { listEntries, mutateEntries } from '../src/lib/entry-store';
 
 const importedDictionary = JSON.stringify({
@@ -55,6 +55,29 @@ describe('handleRequest', () => {
       { type: 'capture-active', kind: 'word' },
       {},
     )).resolves.toMatchObject({ ok: true, duplicate: false });
+  });
+
+  // Telling a learner to select text on a page LexiViet was never allowed to
+  // read sends them to try the same thing again forever.
+  it('names a page that refuses injection instead of blaming the selection', async () => {
+    chrome.tabs.get = vi.fn().mockResolvedValue({ id: 3, title: '', url: '' });
+    chrome.scripting.executeScript = vi.fn().mockRejectedValue(new Error('blocked'));
+
+    await expect(handleRequest({ type: 'capture-active', kind: 'word' }, 3))
+      .resolves.toEqual({ ok: false, code: 'UNSUPPORTED_PAGE' });
+    expect(await listEntries()).toEqual([]);
+  });
+
+  it('still reports an injected page with nothing selected as an empty selection', async () => {
+    chrome.tabs.get = vi.fn().mockResolvedValue({
+      id: 3, title: 'Article', url: 'https://example.com/a',
+    });
+    chrome.scripting.executeScript = vi.fn().mockResolvedValue([
+      { result: { text: '   ', surrounding: '' } },
+    ]);
+
+    await expect(handleRequest({ type: 'capture-active', kind: 'word' }, 3))
+      .resolves.toEqual({ ok: false, code: 'EMPTY_SELECTION' });
   });
 
   it('routes dictionary import and status requests', async () => {
@@ -504,6 +527,118 @@ describe('handleRequest', () => {
     })).resolves.toEqual({ ok: false, code: 'INVALID_AI_SETTING' });
     await expect(handleRequest({ type: 'set-ai-key', key: '  ' }))
       .resolves.toEqual({ ok: false, code: 'INVALID_AI_SETTING' });
+  });
+});
+
+// The menu and shortcut paths open no window of their own. Before this, they
+// discarded the CaptureResult, so a refused capture and a saved word looked
+// exactly the same to a learner: nothing happened.
+describe('handleCaptureGesture', () => {
+  const action = () => chrome.action as unknown as {
+    setBadgeText: ReturnType<typeof vi.fn>;
+    setBadgeBackgroundColor: ReturnType<typeof vi.fn>;
+    setTitle: ReturnType<typeof vi.fn>;
+  };
+
+  beforeEach(() => {
+    chrome.action = {
+      setBadgeText: vi.fn().mockResolvedValue(undefined),
+      setBadgeBackgroundColor: vi.fn().mockResolvedValue(undefined),
+      setTitle: vi.fn().mockResolvedValue(undefined),
+    } as unknown as typeof chrome.action;
+    chrome.tabs.get = vi.fn().mockResolvedValue({
+      id: 3, title: 'Article', url: 'https://example.com/a',
+    });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  // Chrome resolves `info.selectionText` before it opens the menu, in whichever
+  // frame holds the selection. Re-reading the page by injection could only lose.
+  it('captures the selection Chrome resolved even when injection is blocked', async () => {
+    chrome.scripting.executeScript = vi.fn().mockRejectedValue(new Error('blocked'));
+
+    await expect(handleCaptureGesture('word', 3, 'take into account'))
+      .resolves.toMatchObject({ ok: true, duplicate: false });
+
+    const [entry] = await listEntries();
+    expect(entry.text).toBe('take into account');
+  });
+
+  it('prefers the resolved selection over the injected read', async () => {
+    chrome.scripting.executeScript = vi.fn().mockResolvedValue([
+      { result: { text: 'stale', surrounding: 'We take it into account.' } },
+    ]);
+
+    await handleCaptureGesture('word', 3, 'take into account');
+
+    const [entry] = await listEntries();
+    expect(entry.text).toBe('take into account');
+    expect(entry.kind === 'word' && entry.occurrences[0].surrounding)
+      .toBe('We take it into account.');
+  });
+
+  it('falls back to the injected read when Chrome resolved nothing', async () => {
+    chrome.scripting.executeScript = vi.fn().mockResolvedValue([
+      { result: { text: 'account', surrounding: 'An account.' } },
+    ]);
+
+    await handleCaptureGesture('word', 3, '   ');
+
+    const [entry] = await listEntries();
+    expect(entry.text).toBe('account');
+  });
+
+  it('badges the tab on a saved capture and clears it again', async () => {
+    vi.useFakeTimers();
+    chrome.scripting.executeScript = vi.fn().mockResolvedValue([
+      { result: { text: 'account', surrounding: 'An account.' } },
+    ]);
+
+    await handleCaptureGesture('word', 3, undefined);
+
+    expect(action().setBadgeText).toHaveBeenCalledWith({ tabId: 3, text: '✓' });
+    expect(action().setTitle).toHaveBeenCalledWith({
+      tabId: 3, title: 'LexiViet — Saved to your collection',
+    });
+
+    await vi.runAllTimersAsync();
+    expect(action().setBadgeText).toHaveBeenLastCalledWith({ tabId: 3, text: '' });
+    expect(action().setTitle).toHaveBeenLastCalledWith({ tabId: 3, title: 'LexiViet' });
+  });
+
+  it('badges a refused capture with the reason it was refused', async () => {
+    vi.useFakeTimers();
+    chrome.scripting.executeScript = vi.fn().mockRejectedValue(new Error('blocked'));
+
+    await expect(handleCaptureGesture('word', 3, undefined))
+      .resolves.toEqual({ ok: false, code: 'UNSUPPORTED_PAGE' });
+
+    expect(action().setBadgeText).toHaveBeenCalledWith({ tabId: 3, text: '!' });
+    expect(action().setTitle).toHaveBeenCalledWith({
+      tabId: 3, title: 'LexiViet — This page does not support capture',
+    });
+  });
+
+  it('refuses a gesture with no tab and badges nothing', async () => {
+    await expect(handleCaptureGesture('word', undefined, 'account'))
+      .resolves.toEqual({ ok: false, code: 'UNSUPPORTED_PAGE' });
+    expect(action().setBadgeText).not.toHaveBeenCalled();
+  });
+
+  // A tab closed between the capture and the report must not take the capture
+  // down with it: the entry is already written.
+  it('survives a tab that closes before the badge is drawn', async () => {
+    chrome.scripting.executeScript = vi.fn().mockResolvedValue([
+      { result: { text: 'account', surrounding: 'An account.' } },
+    ]);
+    chrome.action.setBadgeText = vi.fn().mockRejectedValue(new Error('No tab with id: 3'));
+
+    await expect(handleCaptureGesture('word', 3, undefined))
+      .resolves.toMatchObject({ ok: true });
+    expect(await listEntries()).toHaveLength(1);
   });
 });
 

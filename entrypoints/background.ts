@@ -40,7 +40,97 @@ import {
   type AiSettingsView,
   type TranslateEntryResult,
 } from '../src/shared/enrichment';
-import type { LexiVietRequest } from '../src/shared/model';
+import type { CaptureKind, CaptureResult, LexiVietRequest } from '../src/shared/model';
+
+/**
+ * `resolved` is the selection Chrome itself handed us with a context-menu click.
+ * It outranks the injected read on every axis: Chrome resolves it before the
+ * menu opens, in whichever frame holds the selection, and it survives a page we
+ * are not allowed to script at all. Injection then only supplies the
+ * surrounding sentence, and losing that costs context, not the capture.
+ *
+ * Chrome caps `selectionText` at roughly 1024 characters, which is far past any
+ * word or sentence worth studying. An empty one still falls back to the
+ * injected read rather than overriding it with nothing.
+ */
+async function captureActive(
+  kind: CaptureKind,
+  tabId: number,
+  resolved?: string,
+): Promise<CaptureResult> {
+  const { text, injected, ...source } = await readActiveSelection(tabId);
+  const selected = resolved?.trim() ? resolved : text;
+
+  // A page that refused injection has an unknown selection, not an empty one.
+  if (!selected.trim() && !injected) return { ok: false, code: 'UNSUPPORTED_PAGE' };
+
+  return captureEntry({ kind, text: selected, source });
+}
+
+function captureBadge(result: CaptureResult): { text: string; color: string; title: string } {
+  if (result.ok) {
+    return result.duplicate
+      ? { text: '✓', color: '#1f6f4a', title: 'Merged with an existing entry' }
+      : { text: '✓', color: '#1f6f4a', title: 'Saved to your collection' };
+  }
+  return result.code === 'EMPTY_SELECTION'
+    ? { text: '!', color: '#b3261e', title: 'Select text on the page, then try again' }
+    : { text: '!', color: '#b3261e', title: 'This page does not support capture' };
+}
+
+const badgeHoldMs = 4000;
+
+/**
+ * A menu or shortcut capture owns no window, so the action badge is the only
+ * surface that can answer "did that work?". It is scoped to the tab, so it
+ * leaves with the page and never bleeds into another one.
+ *
+ * The clear runs on a timer the service worker may not outlive. That is
+ * accepted rather than overlooked: a stale badge is overwritten by the next
+ * capture on that tab, and `alarms` is not worth a manifest permission for a
+ * four-second countdown.
+ */
+async function reportCapture(result: CaptureResult, tabId: number): Promise<void> {
+  const badge = captureBadge(result);
+
+  try {
+    await browser.action.setBadgeBackgroundColor({ tabId, color: badge.color });
+    await browser.action.setBadgeText({ tabId, text: badge.text });
+    await browser.action.setTitle({ tabId, title: `LexiViet — ${badge.title}` });
+  } catch {
+    // The tab closed between the capture and the report. The entry is written;
+    // there is simply nowhere left to draw.
+    return;
+  }
+
+  setTimeout(() => {
+    void browser.action.setBadgeText({ tabId, text: '' }).catch(() => {});
+    void browser.action.setTitle({ tabId, title: 'LexiViet' }).catch(() => {});
+  }, badgeHoldMs);
+}
+
+/**
+ * The capture path for gestures that have no popup to report into: the context
+ * menu and the keyboard shortcuts.
+ */
+export async function handleCaptureGesture(
+  kind: CaptureKind,
+  tabId: number | undefined,
+  resolved?: string,
+): Promise<CaptureResult> {
+  if (tabId === undefined) return { ok: false, code: 'UNSUPPORTED_PAGE' };
+
+  const result = await captureActive(kind, tabId, resolved);
+  await reportCapture(result, tabId);
+  return result;
+}
+
+// Menu item ids and command names are deliberately the same strings, so one
+// table routes both gestures.
+const captureGestures: Record<string, CaptureKind> = {
+  'capture-word': 'word',
+  'capture-sentence': 'sentence',
+};
 
 async function getWordEntry(entryId: string) {
   const entry = await getEntry(entryId);
@@ -107,8 +197,7 @@ export async function handleRequest(
         return { ok: false, code: 'UNSUPPORTED_PAGE' };
       }
 
-      const { text, ...source } = await readActiveSelection(tabId);
-      return captureEntry({ kind: request.kind, text, source });
+      return captureActive(request.kind, tabId);
     }
     case 'list-entries':
       return listEntries();
@@ -258,21 +347,15 @@ export default defineBackground({
     });
 
     browser.contextMenus.onClicked.addListener((info, tab) => {
-      if (info.menuItemId === 'capture-word') {
-        void handleRequest({ type: 'capture-active', kind: 'word' }, tab?.id);
-      }
-      if (info.menuItemId === 'capture-sentence') {
-        void handleRequest({ type: 'capture-active', kind: 'sentence' }, tab?.id);
-      }
+      const kind = captureGestures[String(info.menuItemId)];
+      if (kind) void handleCaptureGesture(kind, tab?.id, info.selectionText);
     });
 
+    // A shortcut carries no resolved selection, so this path still reads the
+    // page by injection.
     browser.commands.onCommand.addListener((command, tab) => {
-      if (command === 'capture-word') {
-        void handleRequest({ type: 'capture-active', kind: 'word' }, tab?.id);
-      }
-      if (command === 'capture-sentence') {
-        void handleRequest({ type: 'capture-active', kind: 'sentence' }, tab?.id);
-      }
+      const kind = captureGestures[command];
+      if (kind) void handleCaptureGesture(kind, tab?.id);
     });
 
     browser.runtime.onMessage.addListener((request, sender) =>

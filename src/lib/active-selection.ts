@@ -1,10 +1,20 @@
 import { browser } from 'wxt/browser';
 import type { RawCaptureSource } from '../shared/model';
 
-export async function readActiveSelection(
-  tabId: number,
-): Promise<RawCaptureSource & { text: string }> {
-  const [tab, injected] = await Promise.all([
+export interface ActiveSelection extends RawCaptureSource {
+  text: string;
+  /**
+   * False when the page never ran our function — a `chrome://` page, the Web
+   * Store, a PDF, a `file://` URL without file access, or any host the active
+   * tab grant does not cover. The selection is then *unknown*, not empty, and
+   * collapsing the two is what told a learner to "select text on the page" on
+   * a page LexiViet can never read.
+   */
+  injected: boolean;
+}
+
+export async function readActiveSelection(tabId: number): Promise<ActiveSelection> {
+  const [tab, frame] = await Promise.all([
     browser.tabs.get(tabId),
     browser.scripting.executeScript({
       target: { tabId },
@@ -17,12 +27,15 @@ export async function readActiveSelection(
 
         return { text, surrounding: surrounding.trim().replace(/\s+/g, ' ') };
       },
-    }).catch(() => []),
+      // A resolved call with no frame result is a refusal wearing a success:
+      // the function never ran, so it reads the same as a rejection.
+    }).then((results) => results[0]?.result ?? null).catch(() => null),
   ]);
 
   return {
-    text: injected[0]?.result?.text ?? '',
-    surrounding: injected[0]?.result?.surrounding ?? '',
+    text: frame?.text ?? '',
+    surrounding: frame?.surrounding ?? '',
+    injected: frame !== null,
     title: tab.title ?? '',
     url: tab.url ?? '',
   };
