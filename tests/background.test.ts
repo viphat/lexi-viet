@@ -68,6 +68,25 @@ describe('handleRequest', () => {
     expect(await listEntries()).toEqual([]);
   });
 
+  // The popup and the shortcut have no resolved selection to fall back on, so
+  // reading only the top frame made an iframe selection unsavable.
+  it('captures a popup selection made inside an iframe', async () => {
+    chrome.tabs.query = vi.fn().mockResolvedValue([{ id: 3 }]);
+    chrome.tabs.get = vi.fn().mockResolvedValue({
+      id: 3, title: 'Article', url: 'https://example.com/a',
+    });
+    chrome.scripting.executeScript = vi.fn().mockResolvedValue([
+      { frameId: 0, result: { text: '', surrounding: '' } },
+      { frameId: 4, result: { text: 'account', surrounding: 'An account.' } },
+    ]);
+
+    await expect(handleRuntimeRequest({ type: 'capture-active', kind: 'word' }, {}))
+      .resolves.toMatchObject({ ok: true, duplicate: false });
+
+    const [entry] = await listEntries();
+    expect(entry.text).toBe('account');
+  });
+
   it('still reports an injected page with nothing selected as an empty selection', async () => {
     chrome.tabs.get = vi.fn().mockResolvedValue({
       id: 3, title: 'Article', url: 'https://example.com/a',
