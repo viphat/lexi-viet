@@ -6,6 +6,7 @@ import {
   type AiProviderDescriptor,
   type EnrichmentErrorCode,
 } from '../shared/enrichment';
+import { maxIpaLength } from '../shared/dictionary';
 import { requestText, type NetRequest } from './net';
 
 const systemPrompt = [
@@ -17,6 +18,7 @@ const systemPrompt = [
   '"translation" (Vietnamese translation of the item),',
   '"meaning" (Vietnamese explanation of what it means in this context),',
   '"partOfSpeech" (short English grammatical label, or an empty string),',
+  '"ipa" (IPA transcription of the item in slashes, or an empty string),',
   '"usage" (Vietnamese note on nuance or register),',
   '"example" (one new English example sentence),',
   '"exampleTranslation" (Vietnamese translation of that example).',
@@ -114,11 +116,20 @@ export function parseInsight(
   }
   if (!translation.trim() || !meaning.trim()) return null;
 
+  // Tolerant like `partOfSpeech` — a missing transcription must not invalidate
+  // an otherwise usable insight — but omitted rather than stored as `''`, so
+  // the field is absent-or-meaningful and a consumer needs no blank check.
+  // Bounded because the prompt carries untrusted page context and can be
+  // steered; the cap decides how much of that can reach storage.
+  const ipa = asString(record.ipa)?.trim() ?? '';
+  const usableIpa = ipa.length > 0 && ipa.length <= maxIpaLength;
+
   return {
     translation,
     insight: {
       meaning,
       partOfSpeech: asString(record.partOfSpeech) ?? '',
+      ...(usableIpa ? { ipa } : {}),
       usage,
       example,
       exampleTranslation,

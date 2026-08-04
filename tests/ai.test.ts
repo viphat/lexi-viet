@@ -13,6 +13,7 @@ import {
   maxAiInputLength,
   type AiProviderDescriptor,
 } from '../src/shared/enrichment';
+import { maxIpaLength } from '../src/shared/dictionary';
 
 const openai = aiProviders[0];
 const deepseek = aiProviders[1];
@@ -175,6 +176,41 @@ describe('parseInsight', () => {
     ['a blank meaning', JSON.stringify({ ...validInsight, meaning: '' })],
   ])('rejects %s', (_label, content) => {
     expect(parseInsight(content)).toBeNull();
+  });
+
+  const reply = (overrides: Record<string, unknown>) => JSON.stringify({
+    translation: 'tài khoản',
+    meaning: 'nghĩa',
+    partOfSpeech: 'noun',
+    usage: '',
+    example: '',
+    exampleTranslation: '',
+    ...overrides,
+  });
+
+  it('keeps a usable ipa, trimmed', () => {
+    const parsed = parseInsight(reply({ ipa: '  /əˈkaʊnt/  ' }));
+
+    expect(parsed?.insight.ipa).toBe('/əˈkaʊnt/');
+  });
+
+  it.each([
+    ['blank', '   '],
+    ['absent', undefined],
+    ['not a string', 12],
+    ['over-length', '/'.padEnd(maxIpaLength + 1, 'a')],
+  ])('omits the ipa key when the reply value is %s', (_description, ipa) => {
+    const parsed = parseInsight(reply({ ipa }));
+
+    expect(parsed).not.toBeNull();
+    expect(parsed?.insight).not.toHaveProperty('ipa');
+  });
+
+  it('still produces a valid insight when the reply omits ipa', () => {
+    const parsed = parseInsight(reply({}));
+
+    expect(parsed?.insight.meaning).toBe('nghĩa');
+    expect(parsed?.translation).toBe('tài khoản');
   });
 });
 

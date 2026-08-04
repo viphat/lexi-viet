@@ -77,6 +77,9 @@ function AiDetail({ annotation }: { annotation: AiAnnotation }) {
           {annotation.insight.partOfSpeech && (
             <Field label="Part of speech">{annotation.insight.partOfSpeech}</Field>
           )}
+          {annotation.insight.ipa && (
+            <Field label="IPA">{annotation.insight.ipa}</Field>
+          )}
           {annotation.insight.usage && (
             <Field label="Usage">{annotation.insight.usage}</Field>
           )}

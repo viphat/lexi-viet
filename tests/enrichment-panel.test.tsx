@@ -265,4 +265,31 @@ describe('EnrichmentPanel', () => {
 
     release({ ok: true, translation });
   });
+
+  it('shows a stored AI transcription', () => {
+    installRuntime(() => undefined);
+    render(
+      <EnrichmentPanel
+        entry={word({
+          aiAnnotation: {
+            ...annotation,
+            insight: { ...annotation.insight!, ipa: '/əˈkaʊnt/' },
+          },
+        })}
+        onEntryChanged={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByLabelText('IPA').textContent).toBe('/əˈkaʊnt/');
+  });
+
+  it('omits the IPA field when the annotation has no transcription', () => {
+    installRuntime(() => undefined);
+    render(
+      <EnrichmentPanel entry={word({ aiAnnotation: annotation })} onEntryChanged={vi.fn()} />,
+    );
+
+    expect(screen.getByLabelText('Meaning')).toBeTruthy();
+    expect(screen.queryByLabelText('IPA')).toBeNull();
+  });
 });
