@@ -1,5 +1,5 @@
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DashboardApp } from '../entrypoints/dashboard/App';
 
@@ -67,6 +67,27 @@ const noEnrichmentEntry = {
   id: 'v-none', text: 'epsilon entry', normalized: 'epsilon entry', tags: [],
 };
 
+// Distinct capture times, handed to the view in an order that is neither
+// newest-first nor oldest-first, so an ordering assertion cannot pass by the
+// view merely echoing back the order storage returned.
+const olderCapture = {
+  ...wordEntry,
+  id: 'c-old', text: 'older capture', normalized: 'older capture', tags: [],
+  createdAt: 100, updatedAt: 100,
+};
+
+const middleCapture = {
+  ...olderCapture,
+  id: 'c-mid', text: 'middle capture', normalized: 'middle capture',
+  createdAt: 200, updatedAt: 200,
+};
+
+const newestCapture = {
+  ...olderCapture,
+  id: 'c-new', text: 'newest capture', normalized: 'newest capture',
+  createdAt: 300, updatedAt: 300,
+};
+
 const sentenceEntry = {
   id: 's1', kind: 'sentence' as const, text: 'Sentence text for later.',
   note: '', tags: [], status: 'inbox' as const, createdAt: 1, updatedAt: 1,
@@ -132,6 +153,37 @@ const workload = (overrides: Record<string, unknown> = {}) => ({
 // to the results list, which is what they were always asking.
 const results = () => within(screen.getByRole('region', { name: 'Collection results' }));
 
+// Each result row is `<span>{text}</span><small>{kind · status}</small>`, so the
+// span is the captured text on its own -- what an ordering assertion is about.
+const listedTexts = () => results().getAllByRole('button')
+  .map((button) => button.querySelector('span')?.textContent);
+
+/**
+ * The filter and dictionary panels are native `<details>`, so "collapsed" is
+ * that element's own `open` property. It is not something a query for hidden
+ * content could establish here: jsdom does not apply the user agent's
+ * closed-`<details>` hiding, so the fields inside stay queryable either way.
+ *
+ * `level: 2` is load-bearing: the detail pane's own "Dictionary details" is an
+ * `h3` that a name match alone would pick up as well.
+ */
+function panel(name: RegExp) {
+  const heading = screen.getByRole('heading', { level: 2, name });
+  const details = heading.closest('details');
+  if (!details) throw new Error(`No disclosure panel wraps the ${name} heading.`);
+  return { heading, details };
+}
+
+/**
+ * Because jsdom leaves closed-`<details>` content queryable, a test could act
+ * on a filter or dictionary control without ever opening its panel — and would
+ * then keep passing even if the disclosure were broken in a real browser. Every
+ * test that acts as a learner on those controls opens the panel through here.
+ */
+async function openPanel(user: UserEvent, name: RegExp) {
+  await user.click(panel(name).heading);
+}
+
 function deferred<T>() {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((resolvePromise) => {
@@ -182,8 +234,10 @@ describe('DashboardApp', () => {
     const user = userEvent.setup();
     render(<DashboardApp />);
 
+    await results().findByText('running account');
+    await openPanel(user, /^Dictionary/);
     await user.upload(
-      await screen.findByLabelText('Import dictionary'),
+      screen.getByLabelText('Import dictionary'),
       new File(['{}'], 'dictionary.json', { type: 'application/json' }),
     );
 
@@ -226,8 +280,10 @@ describe('DashboardApp', () => {
     const user = userEvent.setup();
     render(<DashboardApp />);
 
+    await results().findByText('running account');
+    await openPanel(user, /^Dictionary/);
     await user.upload(
-      await screen.findByLabelText('Import dictionary'),
+      screen.getByLabelText('Import dictionary'),
       new File(['{'], 'broken.json', { type: 'application/json' }),
     );
 
@@ -379,6 +435,7 @@ describe('DashboardApp', () => {
     render(<DashboardApp />);
 
     await user.click(await screen.findByRole('button', { name: 'Look up dictionary' }));
+    await openPanel(user, /^Dictionary/);
     await user.upload(
       screen.getByLabelText('Import dictionary'),
       new File(['{}'], 'dictionary.json', { type: 'application/json' }),
@@ -410,6 +467,7 @@ describe('DashboardApp', () => {
     render(<DashboardApp />);
 
     await user.click(await screen.findByRole('button', { name: 'Look up dictionary' }));
+    await openPanel(user, /^Dictionary/);
     await user.click(screen.getByRole('button', { name: 'Use default dictionary' }));
     expect(await screen.findByText('Free Vietnamese Dictionary Project (FVDP)')).not.toBeNull();
     await act(async () => {
@@ -444,7 +502,9 @@ describe('DashboardApp', () => {
     const user = userEvent.setup();
     render(<DashboardApp />);
 
-    await user.click(await screen.findByRole('button', { name: 'Use default dictionary' }));
+    await results().findByText('running account');
+    await openPanel(user, /^Dictionary/);
+    await user.click(screen.getByRole('button', { name: 'Use default dictionary' }));
 
     expect(window.confirm).toHaveBeenCalledWith('Replace the imported dictionary with the default dictionary?');
     expect(sendMessage).not.toHaveBeenCalledWith({ type: 'restore-default-dictionary' });
@@ -470,6 +530,7 @@ describe('DashboardApp', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Look up dictionary' }));
     expect(await screen.findByText('stale meaning')).not.toBeNull();
+    await openPanel(user, /^Dictionary/);
     await user.click(screen.getByRole('button', { name: 'Use default dictionary' }));
 
     expect(sendMessage).toHaveBeenCalledWith({ type: 'restore-default-dictionary' });
@@ -490,7 +551,9 @@ describe('DashboardApp', () => {
     const user = userEvent.setup();
     render(<DashboardApp />);
 
-    await user.click(await screen.findByRole('button', { name: 'Use default dictionary' }));
+    await results().findByText('running account');
+    await openPanel(user, /^Dictionary/);
+    await user.click(screen.getByRole('button', { name: 'Use default dictionary' }));
 
     expect((await screen.findByRole('alert')).textContent)
       .toContain('The default dictionary is not available yet.');
@@ -668,7 +731,8 @@ describe('DashboardApp', () => {
     const user = userEvent.setup();
     render(<DashboardApp />);
 
-    const search = await screen.findByLabelText('Search');
+    await openPanel(user, /^Filters/);
+    const search = screen.getByLabelText('Search');
     await user.type(search, 'account');
     expect((search as HTMLInputElement).value).toBe('account');
 
@@ -683,7 +747,8 @@ describe('DashboardApp', () => {
     const user = userEvent.setup();
     render(<DashboardApp />);
 
-    await user.type(await screen.findByLabelText('Search'), 'táo tàu');
+    await openPanel(user, /^Filters/);
+    await user.type(screen.getByLabelText('Search'), 'táo tàu');
 
     expect(results().getByText('alpha entry')).not.toBeNull();
     expect(results().queryByText('epsilon entry')).toBeNull();
@@ -694,7 +759,8 @@ describe('DashboardApp', () => {
     const user = userEvent.setup();
     render(<DashboardApp />);
 
-    await user.type(await screen.findByLabelText('Search'), 'táo tàu');
+    await openPanel(user, /^Filters/);
+    await user.type(screen.getByLabelText('Search'), 'táo tàu');
 
     expect(results().getByText('beta entry')).not.toBeNull();
     expect(results().queryByText('epsilon entry')).toBeNull();
@@ -705,7 +771,8 @@ describe('DashboardApp', () => {
     const user = userEvent.setup();
     render(<DashboardApp />);
 
-    await user.type(await screen.findByLabelText('Search'), 'táo tàu');
+    await openPanel(user, /^Filters/);
+    await user.type(screen.getByLabelText('Search'), 'táo tàu');
 
     expect(results().getByText('gamma entry')).not.toBeNull();
     expect(results().queryByText('epsilon entry')).toBeNull();
@@ -719,7 +786,8 @@ describe('DashboardApp', () => {
     const user = userEvent.setup();
     render(<DashboardApp />);
 
-    await user.type(await screen.findByLabelText('Search'), 'táo tàu');
+    await openPanel(user, /^Filters/);
+    await user.type(screen.getByLabelText('Search'), 'táo tàu');
 
     expect(results().queryByText('delta entry')).toBeNull();
     expect(results().getByText('No entries match these filters.')).not.toBeNull();
@@ -730,7 +798,8 @@ describe('DashboardApp', () => {
     const user = userEvent.setup();
     render(<DashboardApp />);
 
-    await user.type(await screen.findByLabelText('Search'), 'epsilon');
+    await openPanel(user, /^Filters/);
+    await user.type(screen.getByLabelText('Search'), 'epsilon');
 
     expect(results().getByText('epsilon entry')).not.toBeNull();
   });
@@ -764,5 +833,119 @@ describe('DashboardApp', () => {
 
     expect(await screen.findByLabelText('Google translation')).not.toBeNull();
     expect((screen.getByLabelText('Note') as HTMLTextAreaElement).value).toBe('unsaved draft');
+  });
+
+  // Captures are appended to storage, so `list-entries` answers oldest-first.
+  // The most recent capture is the one a learner just made and wants to work
+  // on, so the collection reverses that on the way in.
+  it('lists captures newest first whatever order storage returns', async () => {
+    installBasicRuntime({ entries: [olderCapture, newestCapture, middleCapture] });
+    render(<DashboardApp />);
+
+    await results().findByText('newest capture');
+
+    expect(listedTexts()).toEqual(['newest capture', 'middle capture', 'older capture']);
+  });
+
+  it('preselects the newest capture rather than the oldest stored entry', async () => {
+    installBasicRuntime({ entries: [olderCapture, newestCapture, middleCapture] });
+    render(<DashboardApp />);
+
+    expect(await screen.findByRole('heading', { level: 2, name: 'newest capture' })).toBeTruthy();
+    expect(results().getByRole('button', { name: /newest capture/ }).getAttribute('aria-current'))
+      .toBe('true');
+  });
+
+  // Sort stability matters: entries captured in the same millisecond, and the
+  // pre-`createdAt` fixtures throughout this file, must keep storage order
+  // rather than being shuffled by the comparator.
+  it('keeps storage order for captures sharing a timestamp', async () => {
+    installBasicRuntime({ entries: [wordEntry, secondWordEntry] });
+    render(<DashboardApp />);
+
+    await results().findByText('running account');
+
+    expect(listedTexts()).toEqual(['running account', 'second word']);
+  });
+
+  it('starts with the filter panel collapsed and opens it on request', async () => {
+    installBasicRuntime();
+    const user = userEvent.setup();
+    render(<DashboardApp />);
+
+    await results().findByText('running account');
+    const filters = panel(/^Filters/);
+    expect(filters.details.open).toBe(false);
+
+    await user.click(filters.heading);
+
+    expect(filters.details.open).toBe(true);
+    expect(screen.getByLabelText('Search')).toBeTruthy();
+  });
+
+  it('starts with the dictionary panel collapsed and opens it on request', async () => {
+    installBasicRuntime({ status: importedStatus });
+    const user = userEvent.setup();
+    render(<DashboardApp />);
+
+    await screen.findByText('Kaikki');
+    const dictionary = panel(/^Dictionary/);
+    expect(dictionary.details.open).toBe(false);
+
+    await user.click(dictionary.heading);
+
+    expect(dictionary.details.open).toBe(true);
+    expect(screen.getByLabelText('Import dictionary')).toBeTruthy();
+  });
+
+  // Status defaults to Inbox, so a collapsed panel would otherwise hide the
+  // reason archived entries are missing from the list.
+  it('names the narrowing filters on the collapsed filter panel', async () => {
+    installBasicRuntime({ entries: [wordEntry] });
+    const user = userEvent.setup();
+    render(<DashboardApp />);
+
+    await results().findByText('running account');
+    expect(panel(/^Filters/).heading.textContent).toContain('Inbox');
+
+    await user.click(panel(/^Filters/).heading);
+    await user.type(screen.getByLabelText('Search'), 'account');
+    await user.selectOptions(screen.getByLabelText('Type'), 'word');
+    await user.selectOptions(screen.getByLabelText('Tag'), 'work');
+
+    expect(panel(/^Filters/).heading.textContent)
+      .toContain('"account" · Words · Inbox · work');
+  });
+
+  it('says so on the collapsed filter panel when nothing is narrowed', async () => {
+    installBasicRuntime();
+    const user = userEvent.setup();
+    render(<DashboardApp />);
+
+    await results().findByText('running account');
+    await user.click(panel(/^Filters/).heading);
+    await user.selectOptions(screen.getByLabelText('Status'), 'all');
+
+    expect(panel(/^Filters/).heading.textContent).toContain('All entries');
+  });
+
+  // Collapsing the card puts CC BY-SA attribution behind a disclosure, so the
+  // source name stays on the summary that is always visible.
+  it('names the active dictionary source on the collapsed panel', async () => {
+    installBasicRuntime({ status: importedStatus });
+    render(<DashboardApp />);
+
+    await screen.findByText('Kaikki');
+
+    expect(panel(/^Dictionary/).heading.textContent).toContain('Kaikki');
+  });
+
+  it('reports an unavailable dictionary on the collapsed panel', async () => {
+    installBasicRuntime();
+    render(<DashboardApp />);
+
+    await results().findByText('running account');
+
+    expect(panel(/^Dictionary/).heading.textContent).toContain('Not available');
   });
 });

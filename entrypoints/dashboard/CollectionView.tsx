@@ -48,6 +48,46 @@ function tagsFromInput(value: string): string[] {
   return value.split(',').map((tag) => tag.trim()).filter(Boolean);
 }
 
+/**
+ * Storage appends captures, so `list-entries` answers oldest-first. The most
+ * recent capture is the one a learner just made and came here to work on, so
+ * `entries` is held newest-first from the moment it is read — the initial
+ * selection included.
+ *
+ * `createdAt`, not `updatedAt`: an entry's place in the list is where it was
+ * collected, so editing a note, archiving, or re-capturing a word that already
+ * exists must not shuffle rows out from under the learner. `sort` is stable, so
+ * captures sharing a millisecond keep the order they were captured in.
+ */
+function newestFirst(entries: Entry[]): Entry[] {
+  return [...entries].sort((first, second) => second.createdAt - first.createdAt);
+}
+
+const kindLabels: Record<Entry['kind'], string> = { word: 'Words', sentence: 'Sentences' };
+const statusLabels: Record<Entry['status'], string> = { inbox: 'Inbox', archived: 'Archived' };
+
+/**
+ * What the collapsed filter panel says it is doing. Every narrowing filter is
+ * named, Status included: it defaults to Inbox, so a learner who has never
+ * opened the panel would otherwise have no visible reason for archived entries
+ * being absent from the list.
+ */
+function filterSummary(
+  query: string,
+  kind: KindFilter,
+  status: StatusFilter,
+  tag: string,
+): string {
+  const search = query.trim();
+  const parts = [
+    search && `"${search}"`,
+    kind !== 'all' && kindLabels[kind],
+    status !== 'all' && statusLabels[status],
+    tag !== 'all' && tag,
+  ].filter((part): part is string => Boolean(part));
+  return parts.length > 0 ? parts.join(' · ') : 'All entries';
+}
+
 function SourceList({ entry }: { entry: Entry }) {
   const sources = entry.kind === 'word' ? entry.occurrences : [entry.source];
 
@@ -96,8 +136,9 @@ export function CollectionView() {
   useEffect(() => {
     void browser.runtime.sendMessage({ type: 'list-entries' })
       .then((result: Entry[]) => {
-        setEntries(result);
-        setSelectedId(result[0]?.id ?? null);
+        const ordered = newestFirst(result);
+        setEntries(ordered);
+        setSelectedId(ordered[0]?.id ?? null);
       })
       .catch(() => setError('Could not load entries.'));
   }, []);
@@ -194,35 +235,46 @@ export function CollectionView() {
 
   return (
     <section className="collection-workspace" aria-label="Collection workspace">
-      <section className="collection-filters" aria-label="Entry filters">
-        <label>
-          Search
-          <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Text, note, tag, or source" />
-        </label>
-        <label>
-          Type
-          <select value={kind} onChange={(event) => setKind(event.target.value as KindFilter)}>
-            <option value="all">All types</option>
-            <option value="word">Words</option>
-            <option value="sentence">Sentences</option>
-          </select>
-        </label>
-        <label>
-          Status
-          <select value={status} onChange={(event) => setStatus(event.target.value as StatusFilter)}>
-            <option value="all">All statuses</option>
-            <option value="inbox">Inbox</option>
-            <option value="archived">Archived</option>
-          </select>
-        </label>
-        <label>
-          Tag
-          <select value={tag} onChange={(event) => setTag(event.target.value)}>
-            <option value="all">All tags</option>
-            {availableTags.map((value) => <option key={value} value={value}>{value}</option>)}
-          </select>
-        </label>
-      </section>
+      {/* Collapsed by default — the absence of `open`, not state to initialise.
+          A native disclosure carries the keyboard and screen-reader behaviour
+          without an `aria-expanded` pair to keep in sync, and expanding
+          survives a tab switch because this view stays mounted. */}
+      <details className="disclosure-panel">
+        <summary>
+          <h2 className="disclosure-title">
+            Filters <span className="disclosure-note">{`— ${filterSummary(query, kind, status, tag)}`}</span>
+          </h2>
+        </summary>
+        <section className="collection-filters" aria-label="Entry filters">
+          <label>
+            Search
+            <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Text, note, tag, or source" />
+          </label>
+          <label>
+            Type
+            <select value={kind} onChange={(event) => setKind(event.target.value as KindFilter)}>
+              <option value="all">All types</option>
+              <option value="word">Words</option>
+              <option value="sentence">Sentences</option>
+            </select>
+          </label>
+          <label>
+            Status
+            <select value={status} onChange={(event) => setStatus(event.target.value as StatusFilter)}>
+              <option value="all">All statuses</option>
+              <option value="inbox">Inbox</option>
+              <option value="archived">Archived</option>
+            </select>
+          </label>
+          <label>
+            Tag
+            <select value={tag} onChange={(event) => setTag(event.target.value)}>
+              <option value="all">All tags</option>
+              {availableTags.map((value) => <option key={value} value={value}>{value}</option>)}
+            </select>
+          </label>
+        </section>
+      </details>
       <DictionaryPanel
         status={dictionaryStatus}
         onStatusChange={setDictionaryStatus}

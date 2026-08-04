@@ -92,19 +92,33 @@ button:disabled { cursor: not-allowed; opacity: .65; }
 .collection-filters > label:first-child { grid-column: 1 / -1; }
 
 .dashboard-content { display: grid; grid-template-columns: minmax(15rem, 1fr) minmax(20rem, 2fr); gap: 1.5rem; align-items: start; }
-.entry-list, .entry-detail, .dictionary-manager {
+.entry-list, .entry-detail, .disclosure-panel {
   border: 1px solid #dbe7f2;
   border-radius: .9rem;
   background: var(--surface);
   box-shadow: 0 1px 2px rgb(23 59 91 / 6%);
+}
+.entry-list, .entry-detail { padding: 1.1rem; }
+
+/* Filters and the dictionary card are both reference material a learner
+   consults occasionally, so each is a native disclosure that starts closed and
+   gives its vertical space to the collection. Padding belongs to the summary
+   and the body rather than the panel above, so a closed panel is exactly one
+   row tall. The summary keeps its user-agent marker: `display: flex` here would
+   drop the triangle in WebKit, which is why the heading goes inline instead. */
+.disclosure-panel > summary { cursor: pointer; border-radius: .9rem; padding: .9rem 1.1rem; }
+.disclosure-panel > summary:hover { background: var(--mist-50); }
+.disclosure-panel[open] > summary {
+  border-bottom: 1px solid #e3ecf5;
+  border-radius: .9rem .9rem 0 0;
+}
+.disclosure-title { display: inline; margin: 0; color: var(--sky-950); font-size: 1.05rem; }
+.disclosure-note { color: var(--muted); font-size: .9rem; font-weight: 400; }
+.disclosure-panel > .collection-filters, .disclosure-panel > .dictionary-manager {
   padding: 1.1rem;
 }
 .dictionary-manager { display: grid; grid-template-columns: minmax(18rem, 2fr) minmax(16rem, 1fr); gap: 1.5rem; }
-.dictionary-manager h2, .dictionary-manager p { margin-top: 0; }
-/* Quiet, never collapsed: a healthy imported dictionary should not compete
-   with the collection, but its attribution stays on screen. */
-.dictionary-manager--compact { padding: .9rem 1.1rem; }
-.dictionary-manager--compact h2 { font-size: 1.05rem; margin-bottom: .5rem; }
+.dictionary-manager p { margin-top: 0; }
 .dictionary-manager__status { font-size: .9rem; }
 .dictionary-management-actions { display: grid; align-content: start; gap: .75rem; }
 .dictionary-management-actions button { justify-self: start; }
