@@ -139,6 +139,26 @@ async function getWordEntry(entryId: string) {
   return { ok: true as const, entry };
 }
 
+/**
+ * The three things both dictionary read paths need before they can answer:
+ * the saved word entry, an activated dictionary, and the bounded slice of
+ * shards that entry's text could match. Shared so the guard sequence cannot
+ * drift between the two cases that depend on it.
+ */
+async function resolveWordSlice(entryId: string) {
+  const entryResult = await getWordEntry(entryId);
+  if (!entryResult.ok) return entryResult;
+
+  const ensured = await ensureDefaultDictionary();
+  if (!ensured.ok) return ensured;
+
+  // Only the shards this text could match, never the whole dictionary.
+  const slice = await readDictionarySlice(entryResult.entry.text);
+  if (!slice) return { ok: false as const, code: 'DEFAULT_UNAVAILABLE' as const };
+
+  return { ok: true as const, entry: entryResult.entry, slice };
+}
+
 // Keyed `slot:entryId`. A learner double-clicking Translate must not be billed
 // twice, and the key is released on every outcome so a failure can be retried.
 const inFlight = new Set<string>();
@@ -212,30 +232,17 @@ export async function handleRequest(
     case 'restore-default-dictionary':
       return restoreDefaultDictionary();
     case 'lookup-dictionary': {
-      const entryResult = await getWordEntry(request.entryId);
-      if (!entryResult.ok) return entryResult;
-
-      const ensured = await ensureDefaultDictionary();
-      if (!ensured.ok) return ensured;
-
-      // Only the shards this text could match, never the whole dictionary.
-      const slice = await readDictionarySlice(entryResult.entry.text);
-      if (!slice) return { ok: false, code: 'DEFAULT_UNAVAILABLE' };
-      return lookupDictionary(slice, entryResult.entry.text);
+      const resolved = await resolveWordSlice(request.entryId);
+      if (!resolved.ok) return resolved;
+      return lookupDictionary(resolved.slice, resolved.entry.text);
     }
     case 'lookup-ipa': {
-      const entryResult = await getWordEntry(request.entryId);
-      if (!entryResult.ok) return entryResult;
-
-      const ensured = await ensureDefaultDictionary();
-      if (!ensured.ok) return ensured;
-
       // The same bounded shard read as `lookup-dictionary`, projected to the
       // transcription so an automatic per-selection fetch does not ship every
       // sense of every component match across the boundary.
-      const slice = await readDictionarySlice(entryResult.entry.text);
-      if (!slice) return { ok: false, code: 'DEFAULT_UNAVAILABLE' };
-      return { ok: true, ...lookupIpa(slice, entryResult.entry.text) };
+      const resolved = await resolveWordSlice(request.entryId);
+      if (!resolved.ok) return resolved;
+      return { ok: true, ...lookupIpa(resolved.slice, resolved.entry.text) };
     }
     case 'play-pronunciation': {
       const entryResult = await getWordEntry(request.entryId);

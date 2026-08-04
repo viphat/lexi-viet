@@ -251,9 +251,24 @@ describe('handleRequest', () => {
     await handleRequest({ type: 'import-dictionary', text: ipaDictionary });
     const before = await listEntries();
 
+    // `listEntries` only reads the `entries` bucket, so comparing it before and
+    // after would miss a regression that wrote to any other storage.local key
+    // (dictionary meta, a shard, review state, ...). Spying on the write path
+    // itself proves the literal claim in this test's name. Installed after the
+    // seeding import above, which legitimately writes, so it only observes the
+    // `lookup-ipa` call under test — do not "simplify" this back to the
+    // listEntries-only comparison, it cannot catch a write to another key.
+    const set = vi.spyOn(chrome.storage.local, 'set');
+    const remove = vi.spyOn(chrome.storage.local, 'remove');
+
     await handleRequest({ type: 'lookup-ipa', entryId: 'word-ipa' });
 
+    expect(set).not.toHaveBeenCalled();
+    expect(remove).not.toHaveBeenCalled();
     expect(await listEntries()).toEqual(before);
+
+    set.mockRestore();
+    remove.mockRestore();
   });
 
   it.each([
