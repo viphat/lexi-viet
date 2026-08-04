@@ -8,6 +8,27 @@ export interface DictionaryAttribution {
   license: string;
 }
 
+export type IpaLabel = 'US' | 'UK' | 'General';
+
+export interface DictionaryIpa {
+  label: IpaLabel;
+  value: string;
+}
+
+/** Iterable form of `IpaLabel`, for validating an untrusted label. */
+export const ipaLabels: IpaLabel[] = ['US', 'UK', 'General'];
+
+/**
+ * Bounds one stored transcription. No real headword transcription approaches
+ * this, and the cap stops a single malformed source record from inflating a
+ * dictionary shard or a stored AI annotation.
+ *
+ * `scripts/convert-kaikki.mjs` repeats this as a literal because a Node script
+ * cannot import a TypeScript module. `tests/kaikki-converter.test.ts` pins the
+ * two together so they cannot drift.
+ */
+export const maxIpaLength = 60;
+
 export interface DictionarySense {
   meanings: string[];
   partOfSpeech?: string;
@@ -17,6 +38,12 @@ export interface DictionaryEntry {
   headword: string;
   senses: DictionarySense[];
   inflections?: string[];
+  /**
+   * One or two transcriptions, labels distinct. `General` is only ever the sole
+   * item: it means the source gave no recognizable region tag, which is a
+   * different claim from "this is the US form".
+   */
+  ipa?: DictionaryIpa[];
 }
 
 export interface DictionaryDocumentV1 {

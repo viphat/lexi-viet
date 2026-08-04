@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildDictionaryIndex, lookupDictionary, parseDictionaryDocument } from '../src/lib/dictionary';
-import type { DictionaryDocumentV1 } from '../src/shared/dictionary';
+import { maxIpaLength, type DictionaryDocumentV1 } from '../src/shared/dictionary';
 
 const text = JSON.stringify({
   format: 'lexiviet.dictionary', version: 1,
@@ -205,5 +205,67 @@ describe('dictionary parsing and lookup', () => {
 
     expect(parseDictionaryDocument(JSON.stringify(document)))
       .toEqual({ ok: false, code: 'DUPLICATE_KEY' });
+  });
+
+  const ipaDocument = (ipa: unknown) => JSON.stringify({
+    format: 'lexiviet.dictionary', version: 1,
+    source: { name: 'Test', attribution: 'Test attribution', license: 'Test licence' },
+    entries: [{ headword: 'word', senses: [{ meanings: ['từ'] }], ipa }],
+  });
+
+  it('accepts one or two labeled transcriptions', () => {
+    const result = parseDictionaryDocument(ipaDocument([
+      { label: 'US', value: '/wɝd/' },
+      { label: 'UK', value: '/wɜːd/' },
+    ]));
+
+    expect(result.ok).toBe(true);
+    expect(result.ok && result.document.entries[0].ipa).toEqual([
+      { label: 'US', value: '/wɝd/' },
+      { label: 'UK', value: '/wɜːd/' },
+    ]);
+  });
+
+  it('accepts a lone General transcription', () => {
+    const result = parseDictionaryDocument(ipaDocument([{ label: 'General', value: '/wɜːd/' }]));
+
+    expect(result.ok && result.document.entries[0].ipa)
+      .toEqual([{ label: 'General', value: '/wɜːd/' }]);
+  });
+
+  it('imports an entry that carries no ipa field at all', () => {
+    const result = parseDictionaryDocument(ipaDocument(undefined));
+
+    expect(result.ok).toBe(true);
+    expect(result.ok && 'ipa' in result.document.entries[0]).toBe(false);
+  });
+
+  it('keeps a transcription of exactly the maximum length', () => {
+    const atBound = '/'.padEnd(maxIpaLength, 'a');
+
+    expect(parseDictionaryDocument(ipaDocument([{ label: 'US', value: atBound }])).ok).toBe(true);
+  });
+
+  it.each([
+    ['a non-array', '/wɝd/'],
+    ['an empty array', []],
+    ['three items', [
+      { label: 'US', value: '/a/' },
+      { label: 'UK', value: '/b/' },
+      { label: 'General', value: '/c/' },
+    ]],
+    ['a non-record item', ['/wɝd/']],
+    ['an unknown label', [{ label: 'AU', value: '/wɝd/' }]],
+    ['a missing value', [{ label: 'US' }]],
+    ['a blank value', [{ label: 'US', value: '   ' }]],
+    ['an over-length value', [{ label: 'US', value: '/'.padEnd(maxIpaLength + 1, 'a') }]],
+    ['duplicate labels', [{ label: 'US', value: '/a/' }, { label: 'US', value: '/b/' }]],
+    ['General mixed with a region', [
+      { label: 'General', value: '/a/' },
+      { label: 'US', value: '/b/' },
+    ]],
+  ])('rejects %s as an invalid entry', (_description, ipa) => {
+    expect(parseDictionaryDocument(ipaDocument(ipa)))
+      .toEqual({ ok: false, code: 'INVALID_ENTRY' });
   });
 });

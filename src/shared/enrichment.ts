@@ -59,6 +59,12 @@ export interface GoogleTranslation {
 export interface AiInsight {
   meaning: string;
   partOfSpeech: string;
+  /**
+   * Optional, and deliberately not required for a valid insight. Annotations
+   * already in storage were written before this field existed, and a model that
+   * omits it still produced a usable reply. Absent rather than `''` when empty.
+   */
+  ipa?: string;
   usage: string;
   example: string;
   exampleTranslation: string;

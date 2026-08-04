@@ -5,11 +5,14 @@ import type {
   DictionaryDocumentV1,
   DictionaryEntry,
   DictionaryImportResult,
+  DictionaryIpa,
   DictionaryLookupResult,
   DictionarySense,
   DictionarySource,
+  IpaLabel,
   ShardedDictionary,
 } from '../shared/dictionary';
+import { ipaLabels, maxIpaLength } from '../shared/dictionary';
 import { normalizeWordPhrase } from './normalize';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -48,6 +51,35 @@ function parseSense(value: unknown): DictionarySense | undefined {
   };
 }
 
+function parseIpaItem(value: unknown): DictionaryIpa | undefined {
+  if (!isRecord(value)) return undefined;
+  if (typeof value.label !== 'string') return undefined;
+  if (!(ipaLabels as string[]).includes(value.label)) return undefined;
+  if (!isNonBlankString(value.value) || value.value.length > maxIpaLength) return undefined;
+
+  return { label: value.label as IpaLabel, value: value.value };
+}
+
+/**
+ * Three outcomes, not two: `undefined` means the field was absent, which is
+ * valid, and `null` means it was present and malformed, which rejects the whole
+ * document. Collapsing them would silently import a broken transcription.
+ */
+function parseIpa(value: unknown): DictionaryIpa[] | null | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value) || value.length === 0 || value.length > 2) return null;
+
+  const items = value.map(parseIpaItem);
+  if (items.some((item) => item === undefined)) return null;
+
+  const parsed = items as DictionaryIpa[];
+  const labels = new Set(parsed.map((item) => item.label));
+  if (labels.size !== parsed.length) return null;
+  if (labels.has('General') && parsed.length > 1) return null;
+
+  return parsed;
+}
+
 function parseEntry(value: unknown): DictionaryEntry | undefined {
   if (!isRecord(value) || !isNonBlankString(value.headword)) return undefined;
   if (!Array.isArray(value.senses) || value.senses.length === 0) return undefined;
@@ -61,10 +93,14 @@ function parseEntry(value: unknown): DictionaryEntry | undefined {
     }
   }
 
+  const ipa = parseIpa(value.ipa);
+  if (ipa === null) return undefined;
+
   return {
     headword: value.headword,
     senses: senses as DictionarySense[],
     ...(value.inflections === undefined ? {} : { inflections: [...value.inflections] }),
+    ...(ipa === undefined ? {} : { ipa }),
   };
 }
 
