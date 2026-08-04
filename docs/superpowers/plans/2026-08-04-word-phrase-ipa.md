@@ -1047,7 +1047,7 @@ git commit -m "feat: add a slim lookup-ipa request"
 **Files:**
 - Create: `entrypoints/dashboard/ipa-lookup.ts`
 - Create: `entrypoints/dashboard/IpaLine.tsx`
-- Modify: `entrypoints/dashboard/style.css` (after the `.detail-title` rule, around line 160)
+- Modify: `entrypoints/dashboard/style.css` (after the `.detail-title` rule, currently at line 155)
 - Test: `tests/ipa-lookup.test.ts`, `tests/ipa-line.test.tsx`
 
 **Interfaces:**
