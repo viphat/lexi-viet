@@ -116,6 +116,7 @@ export interface DictionaryDirectMatch {
   query: string;
   headword: string;
   senses: DictionarySense[];
+  ipa?: DictionaryIpa[];
 }
 
 export interface DictionaryComponentMatch {
@@ -123,6 +124,13 @@ export interface DictionaryComponentMatch {
   query: string;
   headword: string;
   senses: DictionarySense[];
+  ipa?: DictionaryIpa[];
+}
+
+/** One component word of a phrase and the transcription found for it. */
+export interface ComponentIpa {
+  query: string;
+  ipa: DictionaryIpa[];
 }
 
 export type DictionaryLookupResult =

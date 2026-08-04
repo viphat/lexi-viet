@@ -1,5 +1,6 @@
 import type {
   ActiveDictionary,
+  ComponentIpa,
   DictionaryAttribution,
   DictionaryComponentMatch,
   DictionaryDocumentV1,
@@ -272,6 +273,15 @@ function findInflectedEntry(index: ActiveDictionary, key: string): DictionaryEnt
   return headwordKey === undefined ? undefined : findEntry(index, headwordKey);
 }
 
+/**
+ * A fresh array of fresh objects. Nothing hands out a reference into data it
+ * owns: a caller that mutates a match must not be able to corrupt the index it
+ * came from.
+ */
+function copyIpa(entry: DictionaryEntry): { ipa?: DictionaryIpa[] } {
+  return entry.ipa === undefined ? {} : { ipa: entry.ipa.map((item) => ({ ...item })) };
+}
+
 export function lookupDictionary(index: ActiveDictionary, text: string): DictionaryLookupResult {
   const normalizedText = normalizeWordPhrase(text);
   const exactEntry = findEntry(index, normalizedText);
@@ -281,6 +291,7 @@ export function lookupDictionary(index: ActiveDictionary, text: string): Diction
       query: text,
       headword: exactEntry.headword,
       senses: exactEntry.senses,
+      ...copyIpa(exactEntry),
     };
   }
 
@@ -293,6 +304,7 @@ export function lookupDictionary(index: ActiveDictionary, text: string): Diction
         query: text,
         headword: baseEntry.headword,
         senses: baseEntry.senses,
+        ...copyIpa(baseEntry),
       };
     }
   }
@@ -308,6 +320,7 @@ export function lookupDictionary(index: ActiveDictionary, text: string): Diction
           query: component,
           headword: componentEntry.headword,
           senses: componentEntry.senses,
+          ...copyIpa(componentEntry),
         });
         continue;
       }
@@ -319,6 +332,7 @@ export function lookupDictionary(index: ActiveDictionary, text: string): Diction
           query: component,
           headword: baseEntry.headword,
           senses: baseEntry.senses,
+          ...copyIpa(baseEntry),
         });
       }
     }
@@ -329,4 +343,39 @@ export function lookupDictionary(index: ActiveDictionary, text: string): Diction
   }
 
   return { kind: 'none', query: text };
+}
+
+/**
+ * What the always-visible IPA slot needs, and only that.
+ *
+ * Not a projection of a `lookupDictionary` result, because of one case a
+ * projection cannot serve: a phrase that is itself a headword but carries no
+ * transcription. `lookupDictionary` returns `kind: 'exact'` and stops, so the
+ * component matches were never computed. Probing the components here also makes
+ * an inflected component resolve through to its base form's transcription.
+ *
+ * Every key probed below is already in `dictionaryLookupKeys(text)`, so a
+ * sliced index answers identically to a whole one. Adding a probe here without
+ * adding the key there would start missing matches on a slice.
+ */
+export function lookupIpa(index: ActiveDictionary, text: string): {
+  headwordIpa: DictionaryIpa[];
+  componentIpa: ComponentIpa[];
+} {
+  const direct = lookupDictionary(index, text);
+  if ((direct.kind === 'exact' || direct.kind === 'base-form') && direct.ipa?.length) {
+    return { headwordIpa: direct.ipa, componentIpa: [] };
+  }
+
+  const components = text.trim().length === 0 ? [] : text.trim().split(/\s+/);
+  if (components.length < 2) return { headwordIpa: [], componentIpa: [] };
+
+  const componentIpa: ComponentIpa[] = [];
+  for (const component of components) {
+    const match = lookupDictionary(index, component);
+    const ipa = match.kind === 'exact' || match.kind === 'base-form' ? match.ipa : undefined;
+    if (ipa?.length) componentIpa.push({ query: component, ipa });
+  }
+
+  return { headwordIpa: [], componentIpa };
 }

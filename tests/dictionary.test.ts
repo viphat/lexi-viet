@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildDictionaryIndex, lookupDictionary, parseDictionaryDocument } from '../src/lib/dictionary';
+import { buildDictionaryIndex, lookupDictionary, lookupIpa, parseDictionaryDocument } from '../src/lib/dictionary';
 import { maxIpaLength, type DictionaryDocumentV1 } from '../src/shared/dictionary';
 
 const text = JSON.stringify({
@@ -267,5 +267,71 @@ describe('dictionary parsing and lookup', () => {
   ])('rejects %s as an invalid entry', (_description, ipa) => {
     expect(parseDictionaryDocument(ipaDocument(ipa)))
       .toEqual({ ok: false, code: 'INVALID_ENTRY' });
+  });
+
+  const ipaIndexDocument = {
+    format: 'lexiviet.dictionary' as const,
+    version: 1 as const,
+    source: { name: 'Test', attribution: 'Test attribution', license: 'Test licence' },
+    entries: [
+      { headword: 'account', senses: [{ meanings: ['tài khoản'] }], ipa: [{ label: 'US' as const, value: '/əˈkaʊnt/' }] },
+      { headword: 'take', inflections: ['taking'], senses: [{ meanings: ['lấy'] }], ipa: [{ label: 'US' as const, value: '/teɪk/' }] },
+      { headword: 'into', senses: [{ meanings: ['vào'] }] },
+      { headword: 'take into account', senses: [{ meanings: ['cân nhắc'] }] },
+      { headword: 'bear in mind', senses: [{ meanings: ['ghi nhớ'] }], ipa: [{ label: 'UK' as const, value: '/bɛː ɪn maɪnd/' }] },
+    ],
+  };
+
+  const ipaIndex = () => buildDictionaryIndex(ipaIndexDocument, 'imported', 1);
+
+  it('carries the entry ipa onto an exact match', () => {
+    const result = lookupDictionary(ipaIndex(), 'Account');
+
+    expect(result.kind).toBe('exact');
+    expect(result.kind === 'exact' && result.ipa).toEqual([{ label: 'US', value: '/əˈkaʊnt/' }]);
+  });
+
+  it('hands out a copy a caller cannot use to corrupt the index', () => {
+    const index = ipaIndex();
+    const result = lookupDictionary(index, 'account');
+
+    if (result.kind !== 'exact' || !result.ipa) throw new Error('expected an exact match with ipa');
+    result.ipa[0].value = 'mutated';
+    result.ipa.push({ label: 'UK', value: 'added' });
+
+    expect(index.headwords.account.ipa).toEqual([{ label: 'US', value: '/əˈkaʊnt/' }]);
+  });
+
+  it('returns the headword transcription of a phrase and no component chips', () => {
+    expect(lookupIpa(ipaIndex(), 'bear in mind')).toEqual({
+      headwordIpa: [{ label: 'UK', value: '/bɛː ɪn maɪnd/' }],
+      componentIpa: [],
+    });
+  });
+
+  it('falls through to component chips for a phrase headword with no transcription', () => {
+    expect(lookupIpa(ipaIndex(), 'take into account')).toEqual({
+      headwordIpa: [],
+      componentIpa: [
+        { query: 'take', ipa: [{ label: 'US', value: '/teɪk/' }] },
+        { query: 'account', ipa: [{ label: 'US', value: '/əˈkaʊnt/' }] },
+      ],
+    });
+  });
+
+  it('resolves an inflected component to its base form transcription', () => {
+    expect(lookupIpa(ipaIndex(), 'taking account')).toEqual({
+      headwordIpa: [],
+      componentIpa: [
+        { query: 'taking', ipa: [{ label: 'US', value: '/teɪk/' }] },
+        { query: 'account', ipa: [{ label: 'US', value: '/əˈkaʊnt/' }] },
+      ],
+    });
+  });
+
+  it('reports nothing for a single word with no transcription and no chips', () => {
+    expect(lookupIpa(ipaIndex(), 'into')).toEqual({ headwordIpa: [], componentIpa: [] });
+    expect(lookupIpa(ipaIndex(), 'absent')).toEqual({ headwordIpa: [], componentIpa: [] });
+    expect(lookupIpa(ipaIndex(), '   ')).toEqual({ headwordIpa: [], componentIpa: [] });
   });
 });
