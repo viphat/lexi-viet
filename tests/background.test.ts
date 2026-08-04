@@ -261,14 +261,16 @@ describe('handleRequest', () => {
     const set = vi.spyOn(chrome.storage.local, 'set');
     const remove = vi.spyOn(chrome.storage.local, 'remove');
 
-    await handleRequest({ type: 'lookup-ipa', entryId: 'word-ipa' });
+    try {
+      await handleRequest({ type: 'lookup-ipa', entryId: 'word-ipa' });
 
-    expect(set).not.toHaveBeenCalled();
-    expect(remove).not.toHaveBeenCalled();
-    expect(await listEntries()).toEqual(before);
-
-    set.mockRestore();
-    remove.mockRestore();
+      expect(set).not.toHaveBeenCalled();
+      expect(remove).not.toHaveBeenCalled();
+      expect(await listEntries()).toEqual(before);
+    } finally {
+      set.mockRestore();
+      remove.mockRestore();
+    }
   });
 
   it.each([

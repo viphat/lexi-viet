@@ -2,7 +2,10 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { IpaLine } from '../entrypoints/dashboard/IpaLine';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 describe('IpaLine', () => {
   it('renders nothing when there is no transcription', () => {
@@ -78,8 +81,6 @@ describe('IpaLine', () => {
     const chips = [...container.querySelectorAll('.ipa-chip')].map((chip) => chip.textContent);
     expect(chips).toEqual(['day/deɪ/', 'by/baɪ/', 'day/deɪ/']);
     expect(consoleError).not.toHaveBeenCalled();
-
-    consoleError.mockRestore();
   });
 
   it('marks an AI transcription as not coming from the dictionary', () => {
