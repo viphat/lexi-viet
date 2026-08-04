@@ -136,6 +136,13 @@ A headword appears once per part of speech in Kaikki, and each record repeats
 non-empty value per label — the same accumulate-into-a-`Map` shape the converter
 already uses for senses and inflections.
 
+Merging creates a shape the validator would reject, so emission has to guard it:
+one record carrying a tagged `US` sound and another carrying an untagged sound
+accumulates both `US` and `General`, which violates "`General` only ever alone".
+The emit step therefore drops `General` whenever any region label was found, and
+a test covers exactly that record pairing. Without it the converter would
+produce a document its own importer refuses.
+
 ## Validation
 
 `parseEntry` in `src/lib/dictionary.ts` validates `ipa` when the field is
@@ -161,9 +168,20 @@ document is untrusted input regardless of which tool produced it.
 by mapping to a fresh array of fresh objects — nothing hands out a reference
 into data it owns, and a caller that mutates a match must not corrupt the index.
 
-`dictionaryLookupKeys` is unchanged. IPA travels with a match that the existing
-precedence already found, so exact, base-form, and component matches each carry
-their own transcription with no new probe.
+A second exported function, `lookupIpa(index, text)`, produces the shape the
+always-visible slot needs. It is not merely a projection of a
+`lookupDictionary` result, because of one case that projection cannot serve: a
+phrase that *is* a headword but carries no transcription. `lookupDictionary`
+returns `kind: 'exact'` and stops, so the component matches were never
+computed. `lookupIpa` therefore falls through to probing each component itself
+when the direct match yielded no IPA, which is also what makes an inflected
+component like `running` resolve to `run`'s transcription.
+
+`dictionaryLookupKeys` is unchanged, and this is load-bearing. `lookupIpa`
+probes exactly the whole-text key and each component key — the same set the
+slice reader already fetches, including the cross-shard resolution
+`readDictionarySlice` performs for inflection targets. No new key, no new shard
+read.
 
 ## The `lookup-ipa` request
 
@@ -190,14 +208,14 @@ export type IpaLookupRuntimeResult =
 The background handler loads the entry, rejects a sentence with
 `ENTRY_NOT_WORD` and a missing entry with `ENTRY_NOT_FOUND`, calls
 `ensureDefaultDictionary`, reads only the shards for
-`dictionaryLookupKeys(entry.text)`, runs `lookupDictionary`, and projects the
-result down to IPA. It writes nothing.
+`dictionaryLookupKeys(entry.text)`, and returns `lookupIpa(slice, entry.text)`.
+It writes nothing.
 
-**The fallback rule lives in the handler, not in a view.** When the matched
-headword carries IPA, `componentIpa` comes back empty; component chips are
-returned only when the headword has no transcription of its own. Two views
-render this slot, and a rule duplicated in both is a rule that will eventually
-disagree with itself.
+**The headword-versus-components rule lives in `lookupIpa`, not in a view.**
+When the headword carries IPA, `componentIpa` comes back empty; component chips
+appear only when the headword has no transcription of its own. Two views render
+this slot, and a rule duplicated in both is a rule that will eventually disagree
+with itself.
 
 Both arrays are empty on a successful lookup that found no IPA. That is a
 success with nothing to show, not a failure — distinguishing them would give the
@@ -276,9 +294,15 @@ with `source: 'ai'`. Dictionary always wins when both exist.
 In Collection the value is `selected.aiAnnotation?.insight?.ipa`. Review cards
 carry plain values and never a reference into a stored entry, so `WordQueueCard`
 gains `aiIpa: string` beside `aiTranslation` and `aiMeaning`, empty when absent.
-`isReviewQueue` must establish the new field: a view doing anything with an
-`undefined` that its type says is a `string` is the failure that guard exists to
-prevent.
+
+`isReviewQueue` is not extended to validate it. The guard establishes
+queue-level shape and checks `cards` only for being an array; per-card
+enrichment strings are already consumed directly, as `ReviewEnrichment` does
+with `aiMeaning`. Rejecting an entire queue because one optional transcription
+is missing would be worse behavior than rendering the card without it. Instead
+the single consumer of the value tolerates `undefined` at its boundary —
+`withAiFallback` takes `string | undefined` — which is where the guarantee is
+actually needed and is the only place it is read.
 
 `ClozeQueueCard` does not gain the field. A cloze prompt is a sentence with a
 blank; there is no single word for a transcription to describe.
@@ -334,12 +358,19 @@ and `dictionaryShardCount` are unchanged.
   (component chips present), a word absent from the dictionary (both empty), a
   sentence entry (`ENTRY_NOT_WORD`), a missing entry (`ENTRY_NOT_FOUND`), no
   dictionary (`DEFAULT_UNAVAILABLE`); and that no path writes storage.
+- `tests/ipa-line.test.tsx` — nothing rendered when empty; US and UK labeled;
+  the label omitted for `General`; `lang="en-fonipa"` on every value; component
+  chips paired and in reading order; the AI marker present only for an AI
+  source; and an `<img src=x onerror=...>` value rendered as text.
+- `tests/ipa-lookup.test.ts` — the response guard accepting a well-formed
+  success, reporting nothing for `undefined`, a rejection, and an unrelated
+  payload, and dropping malformed items rather than the whole response; a fresh
+  empty value per call; and the dictionary-beats-AI rule in both directions.
 - `tests/dashboard.test.tsx` — IPA visible in Collection detail without clicking
   lookup; per-word chips for a phrase; dictionary preferred when an AI
   annotation also has IPA; the AI marker present on a fallback; the slot empty
   and no banner when no dictionary is imported; a stale response from a previous
-  selection not rendered; and an `<img src=x onerror=...>` value rendered as
-  text.
+  selection not rendered; and each lookup match carrying its own transcription.
 - `tests/review-view.test.tsx` — IPA under a word card prompt; nothing on a
   cloze card; `aiIpa` used as a fallback.
 - `tests/ai.test.ts` — `ipa` parsed; omitted when blank; dropped when
