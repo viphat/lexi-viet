@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import { convertKaikkiLines, main } from '../scripts/convert-kaikki.mjs';
 import { parseDictionaryDocument } from '../src/lib/dictionary';
+import { maxIpaLength } from '../src/shared/dictionary';
 
 describe('convertKaikkiLines', () => {
   it('keeps English entries with Vietnamese glosses and their inflected forms', async () => {
@@ -126,6 +127,104 @@ describe('convertKaikkiLines', () => {
     ]);
     expect(parseDictionaryDocument(JSON.stringify(document)))
       .toEqual({ ok: true, document });
+  });
+
+  const withSounds = (sounds) => JSON.stringify({
+    word: 'word', lang_code: 'en', pos: 'noun',
+    senses: [{ glosses: ['từ'] }],
+    sounds,
+  });
+
+  it('extracts a US and a UK transcription in that order', async () => {
+    const document = await convertKaikkiLines([withSounds([
+      { ipa: '/wɜːd/', tags: ['Received-Pronunciation'] },
+      { ipa: '/wɝd/', tags: ['General-American'] },
+    ])]);
+
+    expect(document.entries[0].ipa).toEqual([
+      { label: 'US', value: '/wɝd/' },
+      { label: 'UK', value: '/wɜːd/' },
+    ]);
+  });
+
+  it('keeps the first value for a label and ignores non-IPA notations', async () => {
+    const document = await convertKaikkiLines([withSounds([
+      { enpr: 'wûrd' },
+      { audio: 'en-us-word.ogg' },
+      { rhymes: '-ɜːd' },
+      { ipa: '/wɝd/', tags: ['US'] },
+      { ipa: '/wɚd/', tags: ['US'] },
+    ])]);
+
+    expect(document.entries[0].ipa).toEqual([{ label: 'US', value: '/wɝd/' }]);
+  });
+
+  it('labels an untagged transcription General', async () => {
+    const document = await convertKaikkiLines([withSounds([{ ipa: '/wɜːd/' }])]);
+
+    expect(document.entries[0].ipa).toEqual([{ label: 'General', value: '/wɜːd/' }]);
+  });
+
+  it('drops General once any region label was found across records', async () => {
+    const document = await convertKaikkiLines([
+      JSON.stringify({
+        word: 'word', lang_code: 'en', pos: 'noun',
+        senses: [{ glosses: ['từ'] }],
+        sounds: [{ ipa: '/wɝd/', tags: ['US'] }],
+      }),
+      JSON.stringify({
+        word: 'word', lang_code: 'en', pos: 'verb',
+        senses: [{ glosses: ['diễn đạt'] }],
+        sounds: [{ ipa: '/wɜːd/' }],
+      }),
+    ]);
+
+    expect(document.entries[0].ipa).toEqual([{ label: 'US', value: '/wɝd/' }]);
+    expect(parseDictionaryDocument(JSON.stringify(document)).ok).toBe(true);
+  });
+
+  it('merges a label found only in a later record', async () => {
+    const document = await convertKaikkiLines([
+      JSON.stringify({
+        word: 'word', lang_code: 'en', pos: 'noun',
+        senses: [{ glosses: ['từ'] }],
+        sounds: [{ ipa: '/wɝd/', tags: ['US'] }],
+      }),
+      JSON.stringify({
+        word: 'word', lang_code: 'en', pos: 'verb',
+        senses: [{ glosses: ['diễn đạt'] }],
+        sounds: [{ ipa: '/wɜːd/', tags: ['UK'] }],
+      }),
+    ]);
+
+    expect(document.entries[0].ipa).toEqual([
+      { label: 'US', value: '/wɝd/' },
+      { label: 'UK', value: '/wɜːd/' },
+    ]);
+  });
+
+  it('bounds a transcription exactly where the shared constant does', async () => {
+    const atBound = '/'.padEnd(maxIpaLength, 'a');
+    const pastBound = '/'.padEnd(maxIpaLength + 1, 'a');
+
+    const kept = await convertKaikkiLines([withSounds([{ ipa: atBound, tags: ['US'] }])]);
+    expect(kept.entries[0].ipa).toEqual([{ label: 'US', value: atBound }]);
+
+    const dropped = await convertKaikkiLines([withSounds([{ ipa: pastBound, tags: ['US'] }])]);
+    expect('ipa' in dropped.entries[0]).toBe(false);
+  });
+
+  it('emits no ipa field for a headword with no usable sounds', async () => {
+    const missing = await convertKaikkiLines([JSON.stringify({
+      word: 'word', lang_code: 'en', pos: 'noun', senses: [{ glosses: ['từ'] }],
+    })]);
+    expect('ipa' in missing.entries[0]).toBe(false);
+
+    const unusable = await convertKaikkiLines([withSounds([{ ipa: '   ' }, { ipa: 5 }])]);
+    expect('ipa' in unusable.entries[0]).toBe(false);
+
+    const notAnArray = await convertKaikkiLines([withSounds('/wɝd/')]);
+    expect('ipa' in notAnArray.entries[0]).toBe(false);
   });
 });
 

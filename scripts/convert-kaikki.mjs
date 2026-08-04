@@ -31,6 +31,53 @@ function normalizeDictionaryKey(value) {
     .toLowerCase();
 }
 
+// Mirrors `maxIpaLength` in src/shared/dictionary.ts. A Node script cannot
+// import a TypeScript module, so the value is repeated and pinned by
+// tests/kaikki-converter.test.ts rather than shared.
+const maxIpaLength = 60;
+
+// Deliberately a small allowlist rather than a pattern. Kaikki tags carry
+// regions, registers, and narrow-transcription markers in one array, and only a
+// named subset means "this is the standard US/UK form".
+const ipaLabelsByTag = new Map([
+  ['us', 'US'], ['general-american', 'US'], ['ga', 'US'], ['american', 'US'],
+  ['uk', 'UK'], ['received-pronunciation', 'UK'], ['rp', 'UK'], ['british', 'UK'],
+]);
+
+const regionLabels = ['US', 'UK'];
+
+function usableIpa(sound) {
+  if (!sound || typeof sound !== 'object') return '';
+
+  const value = typeof sound.ipa === 'string' ? sound.ipa.trim() : '';
+  return value && value.length <= maxIpaLength ? value : '';
+}
+
+/**
+ * Labelled transcriptions for one Kaikki record, keyed by label so a headword's
+ * several part-of-speech records can be merged without re-deciding a label.
+ * `enpr`, `audio`, `rhymes`, and `homophone` items are other notations, not IPA.
+ */
+export function extractIpa(sounds) {
+  const byLabel = new Map();
+  if (!Array.isArray(sounds)) return byLabel;
+
+  let untagged = '';
+  for (const sound of sounds) {
+    const value = usableIpa(sound);
+    if (!value) continue;
+    if (!untagged) untagged = value;
+
+    for (const tag of nonEmptyStrings(sound.tags)) {
+      const label = ipaLabelsByTag.get(tag.toLowerCase());
+      if (label && !byLabel.has(label)) byLabel.set(label, value);
+    }
+  }
+
+  if (byLabel.size === 0 && untagged) byLabel.set('General', untagged);
+  return byLabel;
+}
+
 export async function convertKaikkiLines(lines) {
   const entriesByHeadword = new Map();
 
@@ -56,7 +103,7 @@ export async function convertKaikkiLines(lines) {
     const headwordKey = normalizeDictionaryKey(headword);
     let entry = entriesByHeadword.get(headwordKey);
     if (!entry) {
-      entry = { headword, inflections: new Map(), senses: new Map() };
+      entry = { headword, inflections: new Map(), senses: new Map(), ipa: new Map() };
       entriesByHeadword.set(headwordKey, entry);
     }
 
@@ -66,6 +113,10 @@ export async function convertKaikkiLines(lines) {
     for (const form of forms) {
       const formKey = normalizeDictionaryKey(form);
       if (!entry.inflections.has(formKey)) entry.inflections.set(formKey, form);
+    }
+
+    for (const [label, value] of extractIpa(record.sounds)) {
+      if (!entry.ipa.has(label)) entry.ipa.set(label, value);
     }
 
     let sense = entry.senses.get(partOfSpeech);
@@ -103,9 +154,20 @@ export async function convertKaikkiLines(lines) {
         .filter(([formKey]) => inflectionOwners.get(formKey) === headwordKey)
         .map(([, form]) => form);
 
+      // Merging across records can accumulate both a region label and
+      // `General`, which the importer rejects: `General` means "no region was
+      // given" and cannot coexist with one. Prefer the regions when both exist.
+      const emittedLabels = regionLabels.some((label) => entry.ipa.has(label))
+        ? regionLabels
+        : ['General'];
+      const ipa = emittedLabels
+        .filter((label) => entry.ipa.has(label))
+        .map((label) => ({ label, value: entry.ipa.get(label) }));
+
       return {
         headword: entry.headword,
         ...(inflections.length > 0 ? { inflections } : {}),
+        ...(ipa.length > 0 ? { ipa } : {}),
         senses: Array.from(entry.senses, ([partOfSpeech, sense]) => ({
           ...(partOfSpeech ? { partOfSpeech } : {}),
           meanings: sense.meanings,
