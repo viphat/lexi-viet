@@ -26,14 +26,14 @@ export function IpaLine({
 
   return (
     <p className="ipa-line">
-      {ipa.map((item) => (
-        <span className="ipa-chip" key={item.label}>
+      {ipa.map((item, index) => (
+        <span className="ipa-chip" key={`${item.label}-${index}`}>
           {item.label !== 'General' && <span className="ipa-label">{item.label}</span>}
           <span className="ipa-value" lang="en-fonipa">{item.value}</span>
         </span>
       ))}
-      {components.map((component) => (
-        <span className="ipa-chip" key={component.query}>
+      {components.map((component, index) => (
+        <span className="ipa-chip" key={`${component.query}-${index}`}>
           <span className="ipa-word">{component.query}</span>
           <span className="ipa-value" lang="en-fonipa">{component.ipa[0].value}</span>
         </span>

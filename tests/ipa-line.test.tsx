@@ -1,5 +1,5 @@
 import { cleanup, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { IpaLine } from '../entrypoints/dashboard/IpaLine';
 
 afterEach(cleanup);
@@ -58,6 +58,28 @@ describe('IpaLine', () => {
 
     const chips = [...container.querySelectorAll('.ipa-chip')].map((chip) => chip.textContent);
     expect(chips).toEqual(['take/teɪk/', 'account/əˈkaʊnt/']);
+  });
+
+  it('renders a repeated component word twice, in reading order, with no duplicate-key warning', () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const { container } = render(
+      <IpaLine
+        ipa={[]}
+        components={[
+          { query: 'day', ipa: [{ label: 'US', value: '/deɪ/' }] },
+          { query: 'by', ipa: [{ label: 'US', value: '/baɪ/' }] },
+          { query: 'day', ipa: [{ label: 'US', value: '/deɪ/' }] },
+        ]}
+        source="dictionary"
+      />,
+    );
+
+    const chips = [...container.querySelectorAll('.ipa-chip')].map((chip) => chip.textContent);
+    expect(chips).toEqual(['day/deɪ/', 'by/baɪ/', 'day/deɪ/']);
+    expect(consoleError).not.toHaveBeenCalled();
+
+    consoleError.mockRestore();
   });
 
   it('marks an AI transcription as not coming from the dictionary', () => {
