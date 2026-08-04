@@ -142,7 +142,8 @@ export type DictionaryRuntimeRequest =
   | { type: 'dictionary-status' }
   | { type: 'import-dictionary'; text: string }
   | { type: 'restore-default-dictionary' }
-  | { type: 'lookup-dictionary'; entryId: string };
+  | { type: 'lookup-dictionary'; entryId: string }
+  | { type: 'lookup-ipa'; entryId: string };
 
 export type DictionaryImportRuntimeResult =
   | { ok: true; status: DictionaryStatus }
@@ -159,8 +160,18 @@ export type DictionaryLookupRuntimeResult =
       code: 'DEFAULT_UNAVAILABLE' | EntryWordActionErrorCode;
     };
 
+/**
+ * Both arrays empty is a success with nothing to show, not a failure. The UI has
+ * no use for the difference, and an automatic read that reports "no
+ * transcription" as an error would put a banner on every selection.
+ */
+export type IpaLookupRuntimeResult =
+  | { ok: true; headwordIpa: DictionaryIpa[]; componentIpa: ComponentIpa[] }
+  | { ok: false; code: 'DEFAULT_UNAVAILABLE' | EntryWordActionErrorCode };
+
 export type DictionaryRuntimeResult =
   | DictionaryStatus
   | DictionaryImportRuntimeResult
   | DictionaryDefaultRuntimeResult
-  | DictionaryLookupRuntimeResult;
+  | DictionaryLookupRuntimeResult
+  | IpaLookupRuntimeResult;

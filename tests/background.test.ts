@@ -16,6 +16,35 @@ const importedDictionary = JSON.stringify({
   ],
 });
 
+const ipaDictionary = JSON.stringify({
+  format: 'lexiviet.dictionary',
+  version: 1,
+  source: { name: 'Test dictionary', attribution: 'Test attribution', license: 'Test licence' },
+  entries: [
+    { headword: 'take into account', senses: [{ meanings: ['cân nhắc'] }] },
+    { headword: 'take', senses: [{ meanings: ['lấy'] }], ipa: [{ label: 'US', value: '/teɪk/' }] },
+    {
+      headword: 'account',
+      inflections: ['accounts'],
+      senses: [{ meanings: ['tài khoản'] }],
+      ipa: [{ label: 'US', value: '/əˈkaʊnt/' }],
+    },
+  ],
+});
+
+const savedWord = (id: string, text: string) => ({
+  kind: 'word' as const,
+  id,
+  text,
+  normalized: text,
+  note: '',
+  tags: [],
+  occurrences: [],
+  createdAt: 1,
+  updatedAt: 1,
+  status: 'inbox' as const,
+});
+
 beforeEach(() => {
   fakeBrowser.reset();
   chrome.tts = {
@@ -163,9 +192,75 @@ describe('handleRequest', () => {
       .resolves.toEqual({ kind: 'none', query: 'missing' });
   });
 
+  it('answers lookup-ipa with the headword transcription of a word', async () => {
+    await mutateEntries((entries) => entries.push(savedWord('word-ipa', 'account')));
+    await handleRequest({ type: 'import-dictionary', text: ipaDictionary });
+
+    await expect(handleRequest({ type: 'lookup-ipa', entryId: 'word-ipa' })).resolves.toEqual({
+      ok: true,
+      headwordIpa: [{ label: 'US', value: '/əˈkaʊnt/' }],
+      componentIpa: [],
+    });
+  });
+
+  it('answers lookup-ipa with component chips for a phrase with no transcription', async () => {
+    await mutateEntries((entries) => entries.push(savedWord('phrase-ipa', 'take into account')));
+    await handleRequest({ type: 'import-dictionary', text: ipaDictionary });
+
+    await expect(handleRequest({ type: 'lookup-ipa', entryId: 'phrase-ipa' })).resolves.toEqual({
+      ok: true,
+      headwordIpa: [],
+      componentIpa: [
+        { query: 'take', ipa: [{ label: 'US', value: '/teɪk/' }] },
+        { query: 'account', ipa: [{ label: 'US', value: '/əˈkaʊnt/' }] },
+      ],
+    });
+  });
+
+  it('resolves an inflected component across shards', async () => {
+    await mutateEntries((entries) => entries.push(savedWord('inflected-ipa', 'take accounts')));
+    await handleRequest({ type: 'import-dictionary', text: ipaDictionary });
+
+    await expect(handleRequest({ type: 'lookup-ipa', entryId: 'inflected-ipa' })).resolves.toEqual({
+      ok: true,
+      headwordIpa: [],
+      componentIpa: [
+        { query: 'take', ipa: [{ label: 'US', value: '/teɪk/' }] },
+        { query: 'accounts', ipa: [{ label: 'US', value: '/əˈkaʊnt/' }] },
+      ],
+    });
+  });
+
+  it('answers lookup-ipa successfully with nothing when the dictionary has no transcription', async () => {
+    await mutateEntries((entries) => entries.push(savedWord('plain-ipa', 'running')));
+    await handleRequest({ type: 'import-dictionary', text: importedDictionary });
+
+    await expect(handleRequest({ type: 'lookup-ipa', entryId: 'plain-ipa' }))
+      .resolves.toEqual({ ok: true, headwordIpa: [], componentIpa: [] });
+  });
+
+  it('reports lookup-ipa as unavailable with no dictionary imported', async () => {
+    await mutateEntries((entries) => entries.push(savedWord('no-dict-ipa', 'account')));
+
+    await expect(handleRequest({ type: 'lookup-ipa', entryId: 'no-dict-ipa' }))
+      .resolves.toEqual({ ok: false, code: 'DEFAULT_UNAVAILABLE' });
+  });
+
+  it('writes nothing while answering lookup-ipa', async () => {
+    await mutateEntries((entries) => entries.push(savedWord('word-ipa', 'account')));
+    await handleRequest({ type: 'import-dictionary', text: ipaDictionary });
+    const before = await listEntries();
+
+    await handleRequest({ type: 'lookup-ipa', entryId: 'word-ipa' });
+
+    expect(await listEntries()).toEqual(before);
+  });
+
   it.each([
     ['lookup-dictionary', 'sentence-1', 'ENTRY_NOT_WORD'],
     ['lookup-dictionary', 'missing', 'ENTRY_NOT_FOUND'],
+    ['lookup-ipa', 'sentence-1', 'ENTRY_NOT_WORD'],
+    ['lookup-ipa', 'missing', 'ENTRY_NOT_FOUND'],
     ['play-pronunciation', 'sentence-1', 'ENTRY_NOT_WORD'],
     ['play-pronunciation', 'missing', 'ENTRY_NOT_FOUND'],
   ] as const)('rejects %s for an unauthorized entry', async (type, entryId, code) => {

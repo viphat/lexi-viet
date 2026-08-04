@@ -2,7 +2,7 @@ import { browser } from 'wxt/browser';
 import { readActiveSelection } from '../src/lib/active-selection';
 import { fetchAiAnnotation } from '../src/lib/ai';
 import { captureEntry } from '../src/lib/capture-service';
-import { lookupDictionary } from '../src/lib/dictionary';
+import { lookupDictionary, lookupIpa } from '../src/lib/dictionary';
 import {
   addCloze,
   clearAiKey,
@@ -222,6 +222,20 @@ export async function handleRequest(
       const slice = await readDictionarySlice(entryResult.entry.text);
       if (!slice) return { ok: false, code: 'DEFAULT_UNAVAILABLE' };
       return lookupDictionary(slice, entryResult.entry.text);
+    }
+    case 'lookup-ipa': {
+      const entryResult = await getWordEntry(request.entryId);
+      if (!entryResult.ok) return entryResult;
+
+      const ensured = await ensureDefaultDictionary();
+      if (!ensured.ok) return ensured;
+
+      // The same bounded shard read as `lookup-dictionary`, projected to the
+      // transcription so an automatic per-selection fetch does not ship every
+      // sense of every component match across the boundary.
+      const slice = await readDictionarySlice(entryResult.entry.text);
+      if (!slice) return { ok: false, code: 'DEFAULT_UNAVAILABLE' };
+      return { ok: true, ...lookupIpa(slice, entryResult.entry.text) };
     }
     case 'play-pronunciation': {
       const entryResult = await getWordEntry(request.entryId);
