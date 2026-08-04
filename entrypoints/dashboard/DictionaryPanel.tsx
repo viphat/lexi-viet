@@ -175,44 +175,55 @@ export function DictionaryPanel({
     }
   };
 
+  // The source name rides on the summary rather than staying inside the card.
+  // Collapsing puts CC BY-SA attribution behind a disclosure, so which
+  // dictionary is answering lookups is never fully off screen.
+  const sourceNote = status?.available ? status.attribution.name : 'Not available';
+
   return (
-    <section className="dictionary-manager dictionary-manager--compact" aria-labelledby="dictionary-heading">
-      <div className="dictionary-manager__status">
-        <h2 id="dictionary-heading">Dictionary</h2>
-        {status?.available ? (
-          <dl className="dictionary-status">
-            <div><dt>Source</dt><dd>{status.attribution.name}</dd></div>
-            <div><dt>Attribution</dt><dd>{status.attribution.attribution}</dd></div>
-            <div><dt>Licence</dt><dd>{status.attribution.license}</dd></div>
-            <div><dt>Entries</dt><dd>{status.entryCount}</dd></div>
-            <div>
-              <dt>Activated</dt>
-              <dd>
-                <time dateTime={new Date(status.activatedAt).toISOString()}>
-                  {new Date(status.activatedAt).toLocaleString()}
-                </time>
-              </dd>
-            </div>
-          </dl>
-        ) : (
-          <p>The default dictionary is currently unavailable. Import a compatible local JSON dictionary to enable lookup.</p>
-        )}
-      </div>
-      <div className="dictionary-management-actions">
-        <label>
-          Import dictionary
-          <input
-            type="file"
-            accept="application/json,.json"
-            onChange={(event) => void importDictionaryFile(event)}
-          />
-        </label>
-        {status?.available && status.source === 'imported' && (
-          <button type="button" onClick={() => void restoreDefaultDictionary()}>
-            Use default dictionary
-          </button>
-        )}
-      </div>
-    </section>
+    <details className="disclosure-panel">
+      <summary>
+        <h2 id="dictionary-heading" className="disclosure-title">
+          Dictionary <span className="disclosure-note">{`— ${sourceNote}`}</span>
+        </h2>
+      </summary>
+      <section className="dictionary-manager" aria-labelledby="dictionary-heading">
+        <div className="dictionary-manager__status">
+          {status?.available ? (
+            <dl className="dictionary-status">
+              <div><dt>Source</dt><dd>{status.attribution.name}</dd></div>
+              <div><dt>Attribution</dt><dd>{status.attribution.attribution}</dd></div>
+              <div><dt>Licence</dt><dd>{status.attribution.license}</dd></div>
+              <div><dt>Entries</dt><dd>{status.entryCount}</dd></div>
+              <div>
+                <dt>Activated</dt>
+                <dd>
+                  <time dateTime={new Date(status.activatedAt).toISOString()}>
+                    {new Date(status.activatedAt).toLocaleString()}
+                  </time>
+                </dd>
+              </div>
+            </dl>
+          ) : (
+            <p>The default dictionary is currently unavailable. Import a compatible local JSON dictionary to enable lookup.</p>
+          )}
+        </div>
+        <div className="dictionary-management-actions">
+          <label>
+            Import dictionary
+            <input
+              type="file"
+              accept="application/json,.json"
+              onChange={(event) => void importDictionaryFile(event)}
+            />
+          </label>
+          {status?.available && status.source === 'imported' && (
+            <button type="button" onClick={() => void restoreDefaultDictionary()}>
+              Use default dictionary
+            </button>
+          )}
+        </div>
+      </section>
+    </details>
   );
 }
