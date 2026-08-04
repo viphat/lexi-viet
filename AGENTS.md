@@ -76,8 +76,13 @@ These are not style preferences. Breaking one is a defect.
 The manifest permission array is exactly:
 
 ```
-['activeTab', 'contextMenus', 'scripting', 'storage', 'tts']
+['activeTab', 'contextMenus', 'scripting', 'storage', 'tts', 'unlimitedStorage']
 ```
+
+`unlimitedStorage` lifts the 10 MB `chrome.storage.local` cap. Past that cap
+Chrome rejects *every* write, so a large imported dictionary would otherwise lock
+the extension out of saving an AI setting or an API key. It carries no
+install-time warning.
 
 Do not add a permission without the phase that needs it. There are no
 `host_permissions`. Phase 4 added `optional_host_permissions`, which is exactly:
