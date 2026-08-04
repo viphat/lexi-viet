@@ -9,6 +9,8 @@ import type { Entry, PatchEntryInput, PronunciationResult } from '../../src/shar
 import { ClozeEditor } from './ClozeEditor';
 import { DictionaryPanel, LookupDetail, type DictionaryFeedback } from './DictionaryPanel';
 import { EnrichmentPanel } from './EnrichmentPanel';
+import { IpaLine } from './IpaLine';
+import { emptyIpa, requestEntryIpa, withAiFallback, type EntryIpa } from './ipa-lookup';
 
 type KindFilter = 'all' | Entry['kind'];
 type StatusFilter = 'all' | Entry['status'];
@@ -127,6 +129,8 @@ export function CollectionView() {
   const [lookupResult, setLookupResult] = useState<DictionaryLookupResult | null>(null);
   const [dictionaryFeedback, setDictionaryFeedback] = useState<DictionaryFeedback | null>(null);
   const lookupGeneration = useRef(0);
+  const [entryIpa, setEntryIpa] = useState<EntryIpa>(emptyIpa());
+  const ipaGeneration = useRef(0);
 
   const invalidateLookup = () => {
     lookupGeneration.current += 1;
@@ -168,6 +172,22 @@ export function CollectionView() {
       setNote(selected.note);
       setTags(selected.tags.join(', '));
     }
+  }, [selectedId]);
+
+  // Keyed on `selectedId` for the same reason the note/tag effect is: `selected`
+  // is recomputed every render, so keying on it would refetch on every
+  // unrelated `entries` change. The generation ref is what keeps a learner
+  // clicking down the list faster than storage answers from seeing one word's
+  // transcription under another's.
+  useEffect(() => {
+    const generation = ipaGeneration.current + 1;
+    ipaGeneration.current = generation;
+    setEntryIpa(emptyIpa());
+    if (!selected || selected.kind !== 'word') return;
+
+    void requestEntryIpa(selected.id).then((result) => {
+      if (generation === ipaGeneration.current) setEntryIpa(result);
+    });
   }, [selectedId]);
 
   const patch = async (input: PatchEntryInput) => {
@@ -323,6 +343,16 @@ export function CollectionView() {
                   {/* The entry is the heading. `entry.text` stays a plain text
                       node and is never reinterpreted. */}
                   <h2 className="detail-title">{selected.text}</h2>
+                  {/* Failure is silent by construction: `requestEntryIpa`
+                      reports no transcription for every error, and `IpaLine`
+                      renders nothing for that. An automatic read must not put a
+                      banner on a selection nobody asked to look up. */}
+                  <IpaLine
+                    {...withAiFallback(
+                      entryIpa,
+                      selected.kind === 'word' ? selected.aiAnnotation?.insight?.ipa : undefined,
+                    )}
+                  />
                 </div>
                 <button
                   type="button"

@@ -948,4 +948,158 @@ describe('DashboardApp', () => {
 
     expect(panel(/^Dictionary/).heading.textContent).toContain('Not available');
   });
+
+  const ipaResponse = {
+    ok: true,
+    headwordIpa: [{ label: 'US', value: '/ˈrʌnɪŋ əˈkaʊnt/' }],
+    componentIpa: [],
+  };
+
+  it('shows the IPA of the selected word without an explicit lookup', async () => {
+    const sendMessage = installBasicRuntime({
+      status: importedStatus,
+      extra: (request) => request.type === 'lookup-ipa' ? ipaResponse : undefined,
+    });
+    render(<DashboardApp />);
+
+    expect((await screen.findByText('/ˈrʌnɪŋ əˈkaʊnt/')).getAttribute('lang')).toBe('en-fonipa');
+    expect(sendMessage).toHaveBeenCalledWith({ type: 'lookup-ipa', entryId: 'w1' });
+  });
+
+  it('shows one chip per component word for a phrase with no transcription', async () => {
+    installBasicRuntime({
+      status: importedStatus,
+      extra: (request) => request.type === 'lookup-ipa'
+        ? {
+            ok: true,
+            headwordIpa: [],
+            componentIpa: [
+              { query: 'running', ipa: [{ label: 'US', value: '/ˈrʌnɪŋ/' }] },
+              { query: 'account', ipa: [{ label: 'US', value: '/əˈkaʊnt/' }] },
+            ],
+          }
+        : undefined,
+    });
+    const { container } = render(<DashboardApp />);
+
+    await screen.findByText('/ˈrʌnɪŋ/');
+    expect([...container.querySelectorAll('.ipa-chip')].map((chip) => chip.textContent))
+      .toEqual(['running/ˈrʌnɪŋ/', 'account/əˈkaʊnt/']);
+  });
+
+  it('shows no IPA and no banner when no dictionary is imported', async () => {
+    const sendMessage = installBasicRuntime({
+      extra: (request) => request.type === 'lookup-ipa'
+        ? { ok: false, code: 'DEFAULT_UNAVAILABLE' }
+        : undefined,
+    });
+    const { container } = render(<DashboardApp />);
+
+    await screen.findByRole('button', { name: 'Look up dictionary' });
+    await waitFor(() => expect(sendMessage)
+      .toHaveBeenCalledWith({ type: 'lookup-ipa', entryId: 'w1' }));
+    expect(container.querySelector('.ipa-line')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('falls back to the stored AI transcription and marks it', async () => {
+    const aiIpaEntry = {
+      ...wordEntry,
+      id: 'w-ai',
+      aiAnnotation: {
+        translation: 'tài khoản',
+        insight: {
+          meaning: 'nghĩa', partOfSpeech: '', ipa: '/əˈkaʊnt/',
+          usage: '', example: '', exampleTranslation: '',
+        },
+        rawText: '', provider: 'openai' as const, model: 'gpt-5.6-luna', requestedAt: 1,
+      },
+    };
+    installBasicRuntime({
+      entries: [aiIpaEntry],
+      status: importedStatus,
+      extra: (request) => request.type === 'lookup-ipa'
+        ? { ok: true, headwordIpa: [], componentIpa: [] }
+        : undefined,
+    });
+    render(<DashboardApp />);
+
+    expect(await screen.findByText('/əˈkaʊnt/')).toBeTruthy();
+    expect(screen.getByRole('note', {
+      name: 'Pronunciation from an AI annotation, not the dictionary',
+    })).toBeTruthy();
+  });
+
+  it('prefers the dictionary transcription over a stored AI one', async () => {
+    const aiIpaEntry = {
+      ...wordEntry,
+      aiAnnotation: {
+        translation: 'tài khoản',
+        insight: {
+          meaning: 'nghĩa', partOfSpeech: '', ipa: '/ai-value/',
+          usage: '', example: '', exampleTranslation: '',
+        },
+        rawText: '', provider: 'openai' as const, model: 'gpt-5.6-luna', requestedAt: 1,
+      },
+    };
+    installBasicRuntime({
+      entries: [aiIpaEntry],
+      status: importedStatus,
+      extra: (request) => request.type === 'lookup-ipa' ? ipaResponse : undefined,
+    });
+    render(<DashboardApp />);
+
+    await screen.findByText('/ˈrʌnɪŋ əˈkaʊnt/');
+    expect(screen.queryByText('/ai-value/')).toBeNull();
+    expect(screen.queryByRole('note')).toBeNull();
+  });
+
+  it('does not render a stale transcription after the selection changes', async () => {
+    let resolveFirst: (value: unknown) => void = () => {};
+    const sendMessage = installRuntime((request) => {
+      if (request.type === 'list-entries') return [wordEntry, secondWordEntry];
+      if (request.type === 'dictionary-status') return importedStatus;
+      if (request.type === 'lookup-ipa') {
+        return request.entryId === 'w1'
+          ? new Promise((resolve) => { resolveFirst = resolve; })
+          : { ok: true, headwordIpa: [{ label: 'US', value: '/second/' }], componentIpa: [] };
+      }
+      return undefined;
+    });
+    const user = userEvent.setup();
+    render(<DashboardApp />);
+
+    await user.click(await screen.findByRole('button', { name: /second word/ }));
+    await screen.findByText('/second/');
+
+    await act(async () => {
+      resolveFirst({ ok: true, headwordIpa: [{ label: 'US', value: '/stale/' }], componentIpa: [] });
+    });
+
+    expect(screen.queryByText('/stale/')).toBeNull();
+    expect(screen.getByText('/second/')).toBeTruthy();
+    expect(sendMessage).toHaveBeenCalledWith({ type: 'lookup-ipa', entryId: 'w2' });
+  });
+
+  it('shows the transcription of each dictionary lookup match', async () => {
+    installBasicRuntime({
+      status: importedStatus,
+      extra: (request) => request.type === 'lookup-dictionary'
+        ? {
+            kind: 'exact',
+            query: 'running account',
+            headword: 'running account',
+            senses: [{ meanings: ['tài khoản đang hoạt động'] }],
+            ipa: [{ label: 'UK', value: '/lookup-value/' }],
+          }
+        : undefined,
+    });
+    const user = userEvent.setup();
+    render(<DashboardApp />);
+
+    await user.click(await screen.findByRole('button', { name: 'Look up dictionary' }));
+
+    const match = await screen.findByText('/lookup-value/');
+    expect(match.closest('.dictionary-match')).toBeTruthy();
+  });
 });

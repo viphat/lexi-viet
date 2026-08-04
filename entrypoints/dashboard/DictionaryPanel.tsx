@@ -4,10 +4,12 @@ import type {
   DictionaryDefaultRuntimeResult,
   DictionaryImportErrorCode,
   DictionaryImportRuntimeResult,
+  DictionaryIpa,
   DictionaryLookupResult,
   DictionarySense,
   DictionaryStatus,
 } from '../../src/shared/dictionary';
+import { IpaLine } from './IpaLine';
 
 function importErrorMessage(code: DictionaryImportErrorCode): string {
   switch (code) {
@@ -44,11 +46,13 @@ function DictionaryMatch({
   query,
   headword,
   senses,
+  ipa,
 }: {
   kind: 'exact' | 'base-form' | 'component' | 'component-base-form';
   query: string;
   headword: string;
   senses: DictionarySense[];
+  ipa?: DictionaryIpa[];
 }) {
   const heading = {
     exact: `Exact match: ${headword}`,
@@ -60,6 +64,7 @@ function DictionaryMatch({
   return (
     <article className="dictionary-match">
       <h4>{heading}</h4>
+      <IpaLine ipa={ipa ?? []} components={[]} source="dictionary" />
       <SenseList senses={senses} />
     </article>
   );
@@ -81,6 +86,7 @@ export function LookupDetail({ result }: { result: DictionaryLookupResult }) {
             query={match.query}
             headword={match.headword}
             senses={match.senses}
+            ipa={match.ipa}
           />
         ))}
       </div>
@@ -94,6 +100,7 @@ export function LookupDetail({ result }: { result: DictionaryLookupResult }) {
         query={result.query}
         headword={result.headword}
         senses={result.senses}
+        ipa={result.ipa}
       />
     </div>
   );

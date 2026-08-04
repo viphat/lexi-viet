@@ -77,9 +77,10 @@ function AiDetail({ annotation }: { annotation: AiAnnotation }) {
           {annotation.insight.partOfSpeech && (
             <Field label="Part of speech">{annotation.insight.partOfSpeech}</Field>
           )}
-          {annotation.insight.ipa && (
-            <Field label="IPA">{annotation.insight.ipa}</Field>
-          )}
+          {/* No raw "IPA" field here: the Collection view's IpaLine (Task 7)
+              is the sourced, dictionary-vs-AI-marked display of this same
+              value. A second unmarked copy here would duplicate it verbatim
+              on screen whenever this entry has an AI annotation. */}
           {annotation.insight.usage && (
             <Field label="Usage">{annotation.insight.usage}</Field>
           )}
