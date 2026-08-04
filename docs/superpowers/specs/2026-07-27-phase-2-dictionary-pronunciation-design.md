@@ -198,12 +198,24 @@ Phase 2 adds the `tts` manifest permission. Clicking `Play pronunciation`
 sends the saved entry ID through a typed background request. The background
 loads and authorizes a `WordEntry`, then calls `chrome.tts.speak` with its
 source text and an explicit named English (`en`) voice whose `remote` flag is
-not `true` and whose `extensionId` is non-empty. The speech request preserves
-that selected voice's `voiceName` and `extensionId`, so Chrome cannot resolve a
-duplicate name to another engine. If no such fully identified local voice is
-reported, pronunciation is unavailable.
-It never calls a remote service and never stores generated audio or playback
-history.
+not `true`. `remote` is the locality guarantee and it carries the privacy
+invariant alone. If no named local English voice is reported, pronunciation is
+unavailable. It never calls a remote service and never stores generated audio or
+playback history.
+
+The speech request preserves the selected voice's `voiceName`, and its
+`extensionId` **when the voice reports one**, so Chrome cannot resolve a
+duplicate name to another engine on the platforms where that is resolvable.
+
+**Do not require a non-empty `extensionId`.** That field identifies a voice
+supplied by a `ttsEngine` extension; a native OS voice has none, and on macOS
+and Windows that is every voice Chrome reports. Requiring it does not enforce
+locality — it removes speech entirely on the platforms LexiViet runs on. This
+was recorded as a review closure, shipped, and reported as
+"Pronunciation is not available on this device"; it is the third successive
+narrowing of this filter, so the residual risk is stated plainly instead: where
+the platform supplies no engine id, a voice name duplicated by another local
+engine could resolve to either. That is strictly preferable to no pronunciation.
 
 If the browser cannot provide local speech or playback fails, the background
 returns a recoverable result and the dashboard displays a concise English

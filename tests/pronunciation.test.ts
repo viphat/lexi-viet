@@ -53,10 +53,56 @@ describe('playPronunciation', () => {
     expect(chrome.tts.speak).not.toHaveBeenCalled();
   });
 
-  it('returns unavailable when a local English voice has no extension id', async () => {
+  // `extensionId` marks a voice supplied by a `ttsEngine` extension. A native OS
+  // voice has none, and on macOS and Windows that is every voice Chrome reports,
+  // so requiring one turned "no cloud speech" into no speech at all.
+  it('speaks through a native voice that reports no extension id', async () => {
     chrome.tts.getVoices = vi.fn().mockResolvedValue([
-      { lang: 'en-US', voiceName: 'Unnamed engine voice', remote: false },
-      { lang: 'en-GB', voiceName: 'Blank engine voice', extensionId: '  ', remote: false },
+      { lang: 'en-US', voiceName: 'Samantha', remote: false },
+    ]);
+    chrome.tts.speak = vi.fn().mockResolvedValue(undefined);
+
+    await expect(playPronunciation('run')).resolves.toEqual({ ok: true });
+    expect(chrome.tts.speak).toHaveBeenCalledWith('run', {
+      lang: 'en-US',
+      voiceName: 'Samantha',
+    });
+  });
+
+  it('omits a blank extension id rather than passing it through', async () => {
+    chrome.tts.getVoices = vi.fn().mockResolvedValue([
+      { lang: 'en-GB', voiceName: 'Daniel', extensionId: '  ', remote: false },
+    ]);
+    chrome.tts.speak = vi.fn().mockResolvedValue(undefined);
+
+    await expect(playPronunciation('run')).resolves.toEqual({ ok: true });
+    expect(chrome.tts.speak).toHaveBeenCalledWith('run', {
+      lang: 'en-US',
+      voiceName: 'Daniel',
+    });
+  });
+
+  // The reason the identifier is still passed when it exists: a voice name
+  // duplicated across engines must not resolve to the other one.
+  it('still pins the engine when the platform identifies one', async () => {
+    chrome.tts.getVoices = vi.fn().mockResolvedValue([
+      { lang: 'en-US', voiceName: 'Shared name', extensionId: 'local-engine', remote: false },
+    ]);
+    chrome.tts.speak = vi.fn().mockResolvedValue(undefined);
+
+    await expect(playPronunciation('run')).resolves.toEqual({ ok: true });
+    expect(chrome.tts.speak).toHaveBeenCalledWith('run', {
+      lang: 'en-US',
+      voiceName: 'Shared name',
+      extensionId: 'local-engine',
+    });
+  });
+
+  // The locality guarantee is `remote`, and it is not negotiable: a cloud voice
+  // would send the learner's saved words to a third party.
+  it('never falls back to a remote voice', async () => {
+    chrome.tts.getVoices = vi.fn().mockResolvedValue([
+      { lang: 'en-US', voiceName: 'Cloud voice', extensionId: 'remote-engine', remote: true },
     ]);
     chrome.tts.speak = vi.fn().mockResolvedValue(undefined);
 
