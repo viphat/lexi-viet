@@ -313,8 +313,8 @@ describe('dictionary parsing and lookup', () => {
     expect(lookupIpa(ipaIndex(), 'take into account')).toEqual({
       headwordIpa: [],
       componentIpa: [
-        { query: 'take', ipa: [{ label: 'US', value: '/teɪk/' }] },
-        { query: 'account', ipa: [{ label: 'US', value: '/əˈkaʊnt/' }] },
+        { query: 'take', ipa: { label: 'US', value: '/teɪk/' } },
+        { query: 'account', ipa: { label: 'US', value: '/əˈkaʊnt/' } },
       ],
     });
   });
@@ -323,8 +323,40 @@ describe('dictionary parsing and lookup', () => {
     expect(lookupIpa(ipaIndex(), 'taking account')).toEqual({
       headwordIpa: [],
       componentIpa: [
-        { query: 'taking', ipa: [{ label: 'US', value: '/teɪk/' }] },
-        { query: 'account', ipa: [{ label: 'US', value: '/əˈkaʊnt/' }] },
+        { query: 'taking', ipa: { label: 'US', value: '/teɪk/' } },
+        { query: 'account', ipa: { label: 'US', value: '/əˈkaʊnt/' } },
+      ],
+    });
+  });
+
+  // A component chip shows one transcription and no region label, so which of an
+  // entry's two the chip carries is a decision rather than an accident. US wins,
+  // then UK, then General — the same order the converter emits.
+  const preferenceDocument = {
+    format: 'lexiviet.dictionary' as const,
+    version: 1 as const,
+    source: { name: 'Test', attribution: 'Test attribution', license: 'Test licence' },
+    entries: [
+      {
+        headword: 'through',
+        senses: [{ meanings: ['qua'] }],
+        ipa: [{ label: 'US' as const, value: '/θɹu/' }, { label: 'UK' as const, value: '/θɹuː/' }],
+      },
+      { headword: 'bath', senses: [{ meanings: ['bồn tắm'] }], ipa: [{ label: 'UK' as const, value: '/bɑːθ/' }] },
+      { headword: 'here', senses: [{ meanings: ['đây'] }], ipa: [{ label: 'General' as const, value: '/hɪə/' }] },
+      { headword: 'through bath here', senses: [{ meanings: ['không có nghĩa'] }] },
+    ],
+  };
+
+  it('prefers US, then UK, then General for a component chip', () => {
+    const index = buildDictionaryIndex(preferenceDocument, 'imported', 1);
+
+    expect(lookupIpa(index, 'through bath here')).toEqual({
+      headwordIpa: [],
+      componentIpa: [
+        { query: 'through', ipa: { label: 'US', value: '/θɹu/' } },
+        { query: 'bath', ipa: { label: 'UK', value: '/bɑːθ/' } },
+        { query: 'here', ipa: { label: 'General', value: '/hɪə/' } },
       ],
     });
   });

@@ -45,11 +45,12 @@ function withoutDuplicateLabels(items: DictionaryIpa[]): DictionaryIpa[] {
 function isComponentIpa(value: unknown): value is ComponentIpa {
   if (typeof value !== 'object' || value === null) return false;
 
+  // `ipa` is one transcription, not a collection. An array is rejected rather
+  // than unwrapped: the background and this view ship in the same bundle so the
+  // shape cannot legitimately arrive, and for a payload that shouldn't exist,
+  // showing no chip beats guessing which element its sender meant.
   const candidate = value as ComponentIpa;
-  return typeof candidate.query === 'string'
-    && Array.isArray(candidate.ipa)
-    && candidate.ipa.length > 0
-    && candidate.ipa.every(isDictionaryIpa);
+  return typeof candidate.query === 'string' && isDictionaryIpa(candidate.ipa);
 }
 
 /**

@@ -52,8 +52,8 @@ describe('IpaLine', () => {
       <IpaLine
         ipa={[]}
         components={[
-          { query: 'take', ipa: [{ label: 'US', value: '/teɪk/' }] },
-          { query: 'account', ipa: [{ label: 'US', value: '/əˈkaʊnt/' }] },
+          { query: 'take', ipa: { label: 'US', value: '/teɪk/' } },
+          { query: 'account', ipa: { label: 'US', value: '/əˈkaʊnt/' } },
         ]}
         source="dictionary"
       />,
@@ -70,9 +70,9 @@ describe('IpaLine', () => {
       <IpaLine
         ipa={[]}
         components={[
-          { query: 'day', ipa: [{ label: 'US', value: '/deɪ/' }] },
-          { query: 'by', ipa: [{ label: 'US', value: '/baɪ/' }] },
-          { query: 'day', ipa: [{ label: 'US', value: '/deɪ/' }] },
+          { query: 'day', ipa: { label: 'US', value: '/deɪ/' } },
+          { query: 'by', ipa: { label: 'US', value: '/baɪ/' } },
+          { query: 'day', ipa: { label: 'US', value: '/deɪ/' } },
         ]}
         source="dictionary"
       />,

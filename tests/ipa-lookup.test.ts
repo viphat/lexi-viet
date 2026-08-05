@@ -9,10 +9,10 @@ describe('readIpaResponse', () => {
     expect(readIpaResponse({
       ok: true,
       headwordIpa: [usAccount],
-      componentIpa: [{ query: 'take', ipa: [{ label: 'UK', value: '/teɪk/' }] }],
+      componentIpa: [{ query: 'take', ipa: { label: 'UK', value: '/teɪk/' } }],
     })).toEqual({
       headwordIpa: [usAccount],
-      componentIpa: [{ query: 'take', ipa: [{ label: 'UK', value: '/teɪk/' }] }],
+      componentIpa: [{ query: 'take', ipa: { label: 'UK', value: '/teɪk/' } }],
     });
   });
 
@@ -32,13 +32,14 @@ describe('readIpaResponse', () => {
       ok: true,
       headwordIpa: [usAccount, { label: 'AU', value: '/x/' }, { label: 'US' }],
       componentIpa: [
-        { query: 'take', ipa: [] },
-        { query: 5, ipa: [usAccount] },
-        { query: 'account', ipa: [usAccount] },
+        { query: 'take', ipa: [usAccount] },
+        { query: 'into', ipa: {} },
+        { query: 5, ipa: usAccount },
+        { query: 'account', ipa: usAccount },
       ],
     })).toEqual({
       headwordIpa: [usAccount],
-      componentIpa: [{ query: 'account', ipa: [usAccount] }],
+      componentIpa: [{ query: 'account', ipa: usAccount }],
     });
   });
 
@@ -90,7 +91,7 @@ describe('withAiFallback', () => {
   });
 
   it('prefers dictionary component chips over an AI transcription', () => {
-    const components = [{ query: 'take', ipa: [usAccount] }];
+    const components = [{ query: 'take', ipa: usAccount }];
 
     expect(withAiFallback({ headwordIpa: [], componentIpa: components }, '/ai/'))
       .toEqual({ ipa: [], components, source: 'dictionary' });

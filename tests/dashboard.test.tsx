@@ -974,8 +974,8 @@ describe('DashboardApp', () => {
             ok: true,
             headwordIpa: [],
             componentIpa: [
-              { query: 'running', ipa: [{ label: 'US', value: '/ˈrʌnɪŋ/' }] },
-              { query: 'account', ipa: [{ label: 'US', value: '/əˈkaʊnt/' }] },
+              { query: 'running', ipa: { label: 'US', value: '/ˈrʌnɪŋ/' } },
+              { query: 'account', ipa: { label: 'US', value: '/əˈkaʊnt/' } },
             ],
           }
         : undefined,

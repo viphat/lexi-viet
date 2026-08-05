@@ -128,9 +128,19 @@ export interface DictionaryComponentMatch {
 }
 
 /** One component word of a phrase and the transcription found for it. */
+/**
+ * One component word of a phrase and the single transcription its chip shows.
+ *
+ * Deliberately one `DictionaryIpa` rather than an array. A chip renders one
+ * value and no region label — labelling every word of a five-word phrase repeats
+ * a region that is almost always uniform — so an array would ship a
+ * transcription nothing renders, and would leave the renderer indexing a
+ * collection whose non-emptiness the type does not guarantee. `lookupIpa` picks
+ * the one to show.
+ */
 export interface ComponentIpa {
   query: string;
-  ipa: DictionaryIpa[];
+  ipa: DictionaryIpa;
 }
 
 export type DictionaryLookupResult =

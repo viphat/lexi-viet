@@ -211,8 +211,8 @@ describe('handleRequest', () => {
       ok: true,
       headwordIpa: [],
       componentIpa: [
-        { query: 'take', ipa: [{ label: 'US', value: '/teɪk/' }] },
-        { query: 'account', ipa: [{ label: 'US', value: '/əˈkaʊnt/' }] },
+        { query: 'take', ipa: { label: 'US', value: '/teɪk/' } },
+        { query: 'account', ipa: { label: 'US', value: '/əˈkaʊnt/' } },
       ],
     });
   });
@@ -225,8 +225,8 @@ describe('handleRequest', () => {
       ok: true,
       headwordIpa: [],
       componentIpa: [
-        { query: 'take', ipa: [{ label: 'US', value: '/teɪk/' }] },
-        { query: 'accounts', ipa: [{ label: 'US', value: '/əˈkaʊnt/' }] },
+        { query: 'take', ipa: { label: 'US', value: '/teɪk/' } },
+        { query: 'accounts', ipa: { label: 'US', value: '/əˈkaʊnt/' } },
       ],
     });
   });

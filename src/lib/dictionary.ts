@@ -346,6 +346,25 @@ export function lookupDictionary(index: ActiveDictionary, text: string): Diction
 }
 
 /**
+ * The one transcription a component chip shows, or `undefined` when the entry
+ * carries none.
+ *
+ * A chip renders no region label, so this choice is not an accident to be left
+ * to array order. `ipaLabels` is that order — US, then UK, then General — and it
+ * is the order the converter emits, so a chip shows what a lookup of that word
+ * on its own would list first.
+ *
+ * Returns a fresh object: nothing hands out a reference into the index.
+ */
+function preferredIpa(ipa: DictionaryIpa[]): DictionaryIpa | undefined {
+  for (const label of ipaLabels) {
+    const match = ipa.find((item) => item.label === label);
+    if (match) return { ...match };
+  }
+  return undefined;
+}
+
+/**
  * What the always-visible IPA slot needs, and only that.
  *
  * Not a projection of a `lookupDictionary` result, because of one case a
@@ -374,7 +393,8 @@ export function lookupIpa(index: ActiveDictionary, text: string): {
   for (const component of components) {
     const match = lookupDictionary(index, component);
     const ipa = match.kind === 'exact' || match.kind === 'base-form' ? match.ipa : undefined;
-    if (ipa?.length) componentIpa.push({ query: component, ipa });
+    const preferred = ipa === undefined ? undefined : preferredIpa(ipa);
+    if (preferred) componentIpa.push({ query: component, ipa: preferred });
   }
 
   return { headwordIpa: [], componentIpa };

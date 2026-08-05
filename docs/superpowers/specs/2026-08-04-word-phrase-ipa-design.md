@@ -197,7 +197,8 @@ change. `DictionaryRuntimeRequest` gains:
 ```ts
 export interface ComponentIpa {
   query: string;
-  ipa: DictionaryIpa[];
+  /** One transcription, chosen by `lookupIpa`. See Recorded decisions. */
+  ipa: DictionaryIpa;
 }
 
 export type IpaLookupRuntimeResult =
@@ -396,16 +397,21 @@ mechanically, so `IpaLine.tsx` is scanned for stray `fetch` and direct
 - AI-sourced IPA is untrusted, is used only when the dictionary has none, and is
   always visibly marked.
 - Nothing about IPA is persisted on an entry; the slot is derived on every view.
-- **A component chip shows one transcription and no region label.** `ComponentIpa.ipa`
-  is a `DictionaryIpa[]` and the renderer takes index 0, so *take* inside a
-  phrase shows an unlabeled value while the same word looked up on its own shows
-  it labeled `US`. Two rows in the feature therefore make different claims about
-  the same data, and the payload carries a second transcription nothing renders.
-  Narrowing the field to a single `DictionaryIpa` would fix all three at once —
-  and would make non-emptiness structural, removing the unchecked index — but it
-  touches the shared type, `lookupIpa`, the response guard, and the renderer, so
-  it was deliberately left out of the first implementation rather than widened
-  into it at merge time. This is the one known follow-up.
+- **A component chip shows one transcription and no region label.**
+  `ComponentIpa.ipa` is a single `DictionaryIpa`, not an array. The label is
+  omitted deliberately: the region is almost always uniform across a phrase's
+  words, so labelling each chip repeats one fact five times without adding any.
+  Because a chip therefore cannot say which region it shows, *which* of an
+  entry's two transcriptions it carries is a decision rather than array order —
+  `lookupIpa` picks US, then UK, then General, the same order the converter
+  emits, so a chip shows what a lookup of that word on its own would list first.
+  Narrowing the field this way also makes non-emptiness structural, so the
+  renderer indexes nothing, and the payload stops carrying a second
+  transcription nothing renders.
+  The runtime guard rejects an array outright rather than unwrapping it. The
+  background and the view ship in one bundle, so that shape cannot legitimately
+  arrive; for a payload that should not exist, showing no chip beats guessing
+  which element its sender meant.
 - **What this feature added is read _frequency_, not read size.** The "Storage
   cost" section above analyses payload, which is the part that got smaller by
   using `lookup-ipa` instead of `lookup-dictionary`. The shard read itself is
