@@ -1,5 +1,6 @@
 import { browser } from 'wxt/browser';
 import type { ComponentIpa, DictionaryIpa } from '../../src/shared/dictionary';
+import { maxIpaLength } from '../../src/shared/dictionary';
 
 export interface EntryIpa {
   headwordIpa: DictionaryIpa[];
@@ -18,8 +19,27 @@ function isDictionaryIpa(value: unknown): value is DictionaryIpa {
   if (typeof value !== 'object' || value === null) return false;
 
   const candidate = value as DictionaryIpa;
-  return (candidate.label === 'US' || candidate.label === 'UK' || candidate.label === 'General')
-    && typeof candidate.value === 'string';
+  if (candidate.label !== 'US' && candidate.label !== 'UK' && candidate.label !== 'General') {
+    return false;
+  }
+  return typeof candidate.value === 'string'
+    && candidate.value.trim().length > 0
+    && candidate.value.length <= maxIpaLength;
+}
+
+/**
+ * Mirrors `parseIpa`'s two-items-distinct-labels rule on the transport side: the
+ * importer only ever produces that shape, but this response crosses
+ * `browser.runtime.sendMessage`, so the guard re-establishes it rather than
+ * trusting the sender. Keeps the first occurrence of a repeated label.
+ */
+function withoutDuplicateLabels(items: DictionaryIpa[]): DictionaryIpa[] {
+  const seen = new Set<string>();
+  return items.filter((item) => {
+    if (seen.has(item.label)) return false;
+    seen.add(item.label);
+    return true;
+  });
 }
 
 function isComponentIpa(value: unknown): value is ComponentIpa {
@@ -48,7 +68,7 @@ export function readIpaResponse(value: unknown): EntryIpa {
   }
 
   return {
-    headwordIpa: candidate.headwordIpa.filter(isDictionaryIpa),
+    headwordIpa: withoutDuplicateLabels(candidate.headwordIpa.filter(isDictionaryIpa)).slice(0, 2),
     componentIpa: candidate.componentIpa.filter(isComponentIpa),
   };
 }

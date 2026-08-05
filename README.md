@@ -117,6 +117,12 @@ dictionary remains responsible for preserving the required attribution and
 complying with the licence's share-alike terms, including checking the source
 file's dump date and attribution information.
 
+The converter also carries each word's IPA transcription into the dictionary
+file, and the format change is backward compatible: a dictionary imported
+before this was added still imports fine, it simply shows no transcriptions. To
+see IPA on words you already imported, reconvert your Kaikki extract with the
+command above and reimport the resulting file.
+
 ## Pronunciation
 
 Selecting a saved word or phrase offers **Play pronunciation**, which speaks the
@@ -126,6 +132,12 @@ passes both the voice name and its extension id so a duplicate voice name cannot
 resolve to a different engine. If no fully identified local voice is available,
 pronunciation reports itself unavailable rather than falling back to a network
 voice. No audio is recorded, cached, or stored.
+
+A saved word or phrase with a dictionary transcription also shows its IPA next
+to the text; a phrase with no transcription of its own shows one per word
+instead. With no dictionary match, the transcription an **Explain with AI**
+request returned is shown instead, marked **AI** to note it was generated
+rather than attested by the dictionary.
 
 ## Phase 1 scope
 

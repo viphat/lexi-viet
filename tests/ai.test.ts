@@ -194,6 +194,13 @@ describe('parseInsight', () => {
     expect(parsed?.insight.ipa).toBe('/əˈkaʊnt/');
   });
 
+  it('keeps an ipa exactly at the length bound', () => {
+    const atBound = '/'.padEnd(maxIpaLength, 'a');
+    const parsed = parseInsight(reply({ ipa: atBound }));
+
+    expect(parsed?.insight.ipa).toBe(atBound);
+  });
+
   it.each([
     ['blank', '   '],
     ['absent', undefined],

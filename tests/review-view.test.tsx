@@ -414,13 +414,14 @@ describe('ReviewView', () => {
   });
 
   it('renders no transcription row when neither the dictionary nor the card has one', async () => {
-    installRuntime((message) => message.type === 'list-review-queue'
+    const sendMessage = installRuntime((message) => message.type === 'list-review-queue'
       ? queue({ cards: [wordCard], newAdmitted: 1 })
       : undefined);
     const { container } = render(<ReviewView />);
 
     await screen.findByText('take into account');
-    await waitFor(() => expect(container.querySelector('.ipa-line')).toBeNull());
+    await waitFor(() => expect(sendMessage).toHaveBeenCalledWith({ type: 'lookup-ipa', entryId: 'word-1' }));
+    expect(container.querySelector('.ipa-line')).toBeNull();
   });
 
   it('renders the dictionary transcription under the prompt', async () => {

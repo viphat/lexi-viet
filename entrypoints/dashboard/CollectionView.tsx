@@ -161,6 +161,7 @@ export function CollectionView() {
     [entries, kind, query, status, tag],
   );
   const selected = entries.find((entry) => entry.id === selectedId) ?? null;
+  const selectedWordId = selected?.kind === 'word' ? selected.id : null;
 
   // Keyed on `selectedId`, not `selected`: `selected` is recomputed via
   // `entries.find(...)` every render, so it gets a new object identity
@@ -174,21 +175,22 @@ export function CollectionView() {
     }
   }, [selectedId]);
 
-  // Keyed on `selectedId` for the same reason the note/tag effect is: `selected`
-  // is recomputed every render, so keying on it would refetch on every
-  // unrelated `entries` change. The generation ref is what keeps a learner
+  // Keyed on `selectedWordId`, derived like `ReviewView`'s `currentWordId`: it
+  // is `null` unless the selection is a word, so switching to or between
+  // non-word entries and back cannot skip a refetch the way keying on
+  // `selectedId` alone would risk. The generation ref is what keeps a learner
   // clicking down the list faster than storage answers from seeing one word's
   // transcription under another's.
   useEffect(() => {
     const generation = ipaGeneration.current + 1;
     ipaGeneration.current = generation;
     setEntryIpa(emptyIpa());
-    if (!selected || selected.kind !== 'word') return;
+    if (selectedWordId === null) return;
 
-    void requestEntryIpa(selected.id).then((result) => {
+    void requestEntryIpa(selectedWordId).then((result) => {
       if (generation === ipaGeneration.current) setEntryIpa(result);
     });
-  }, [selectedId]);
+  }, [selectedWordId]);
 
   const patch = async (input: PatchEntryInput) => {
     setError('');

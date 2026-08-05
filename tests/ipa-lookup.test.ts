@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { emptyIpa, readIpaResponse, withAiFallback } from '../entrypoints/dashboard/ipa-lookup';
+import { maxIpaLength } from '../src/shared/dictionary';
 
 const usAccount = { label: 'US' as const, value: '/əˈkaʊnt/' };
 
@@ -39,6 +40,37 @@ describe('readIpaResponse', () => {
       headwordIpa: [usAccount],
       componentIpa: [{ query: 'account', ipa: [usAccount] }],
     });
+  });
+
+  it.each([
+    ['a blank value', { label: 'UK', value: '' }],
+    ['a whitespace-only value', { label: 'UK', value: '   ' }],
+    ['an over-length value', { label: 'UK', value: '/'.padEnd(maxIpaLength + 1, 'a') }],
+  ])('drops a headword item with %s', (_description, item) => {
+    expect(readIpaResponse({
+      ok: true,
+      headwordIpa: [usAccount, item],
+      componentIpa: [],
+    })).toEqual({ headwordIpa: [usAccount], componentIpa: [] });
+  });
+
+  it('caps headwordIpa at two items', () => {
+    const uk = { label: 'UK' as const, value: '/teɪk/' };
+    const general = { label: 'General' as const, value: '/x/' };
+
+    expect(readIpaResponse({
+      ok: true,
+      headwordIpa: [usAccount, uk, general],
+      componentIpa: [],
+    })).toEqual({ headwordIpa: [usAccount, uk], componentIpa: [] });
+  });
+
+  it('drops a duplicate label, keeping the first occurrence', () => {
+    expect(readIpaResponse({
+      ok: true,
+      headwordIpa: [usAccount, { label: 'US', value: '/dup/' }],
+      componentIpa: [],
+    })).toEqual({ headwordIpa: [usAccount], componentIpa: [] });
   });
 });
 
