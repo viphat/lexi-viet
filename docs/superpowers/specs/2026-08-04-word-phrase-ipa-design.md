@@ -396,6 +396,36 @@ mechanically, so `IpaLine.tsx` is scanned for stray `fetch` and direct
 - AI-sourced IPA is untrusted, is used only when the dictionary has none, and is
   always visibly marked.
 - Nothing about IPA is persisted on an entry; the slot is derived on every view.
+- **A component chip shows one transcription and no region label.** `ComponentIpa.ipa`
+  is a `DictionaryIpa[]` and the renderer takes index 0, so *take* inside a
+  phrase shows an unlabeled value while the same word looked up on its own shows
+  it labeled `US`. Two rows in the feature therefore make different claims about
+  the same data, and the payload carries a second transcription nothing renders.
+  Narrowing the field to a single `DictionaryIpa` would fix all three at once —
+  and would make non-emptiness structural, removing the unchecked index — but it
+  touches the shared type, `lookupIpa`, the response guard, and the renderer, so
+  it was deliberately left out of the first implementation rather than widened
+  into it at merge time. This is the one known follow-up.
+- **What this feature added is read _frequency_, not read size.** The "Storage
+  cost" section above analyses payload, which is the part that got smaller by
+  using `lookup-ipa` instead of `lookup-dictionary`. The shard read itself is
+  unchanged, but it moves from once per explicit lookup click to once per
+  selection change in Collection and once per card advance in Review. At the
+  measured ~228 KB per two-word slice, a 50-card review session is on the order
+  of 10 MB of `storage.local` reads, each taking a slot on `entry-store`'s single
+  global `enqueue` tail — the same queue that serializes captures and grades.
+  Judged acceptable as shipped. If it ever surfaces, the cheap fixes are a
+  last-result memo keyed by `entryId` (selecting A → B → A currently pays three
+  reads, and a card graded `Again` that returns pays twice) and noting that
+  `CollectionView` is mounted unconditionally, so opening the dashboard on the
+  Review tab issues one `lookup-ipa` for a panel nobody is looking at.
+- **Extraction yield against real data is unmeasured.** The converter is tested
+  only against synthetic records, and the tag allowlist is English-Wiktionary
+  vocabulary (`Received-Pronunciation`, `General-American`) while the source is
+  Vietnamese Wiktionary via Wiktextract. If that dump's `sounds` coverage is thin
+  or tagged differently, the yield is mostly unlabeled `General`. That degrades
+  gracefully, but the US/UK distinction motivating the two-label design may
+  rarely appear, and the AI fallback would carry more weight than assumed here.
 
 ## Consequences
 
