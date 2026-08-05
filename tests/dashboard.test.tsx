@@ -1024,10 +1024,15 @@ describe('DashboardApp', () => {
     });
     render(<DashboardApp />);
 
-    expect(await screen.findByText('/əˈkaʊnt/')).toBeTruthy();
-    expect(screen.getByRole('note', {
+    // The AI transcription now also appears in the AI panel's own "IPA"
+    // field (restored below), so the marker is what makes this assertion
+    // specific to the always-visible slot: only `IpaLine` ever renders it.
+    const note = await screen.findByRole('note', {
       name: 'Pronunciation from an AI annotation, not the dictionary',
-    })).toBeTruthy();
+    });
+    const slot = note.closest('.ipa-line');
+    expect(within(slot as HTMLElement).getByText('/əˈkaʊnt/', { selector: '.ipa-value' }))
+      .toBeTruthy();
   });
 
   it('prefers the dictionary transcription over a stored AI one', async () => {
@@ -1047,11 +1052,19 @@ describe('DashboardApp', () => {
       status: importedStatus,
       extra: (request) => request.type === 'lookup-ipa' ? ipaResponse : undefined,
     });
-    render(<DashboardApp />);
+    const { container } = render(<DashboardApp />);
 
     await screen.findByText('/ˈrʌnɪŋ əˈkaʊnt/');
-    expect(screen.queryByText('/ai-value/')).toBeNull();
-    expect(screen.queryByRole('note')).toBeNull();
+    // `/ai-value/` legitimately appears elsewhere on screen now: the AI
+    // panel's own "IPA" field (restored below) shows it unconditionally.
+    // What this test must prove is narrower — that the always-visible slot
+    // specifically prefers the dictionary value and never falls back to the
+    // AI one, so everything here is scoped to `.ipa-line`.
+    const slot = container.querySelector('.ipa-line') as HTMLElement;
+    expect(within(slot).getByText('/ˈrʌnɪŋ əˈkaʊnt/', { selector: '.ipa-value' }))
+      .toBeTruthy();
+    expect(within(slot).queryByText('/ai-value/')).toBeNull();
+    expect(within(slot).queryByRole('note')).toBeNull();
   });
 
   it('does not render a stale transcription after the selection changes', async () => {

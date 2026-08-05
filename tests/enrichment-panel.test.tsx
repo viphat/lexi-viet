@@ -266,11 +266,7 @@ describe('EnrichmentPanel', () => {
     release({ ok: true, translation });
   });
 
-  // The Collection view's IpaLine (Task 7) is the sourced, dictionary-vs-AI-
-  // marked display of `insight.ipa`; this panel does not render a second,
-  // unmarked copy of it. This test only pins the negative, since there is no
-  // longer a positive case for this field in this component.
-  it('does not render a raw IPA field for a stored AI transcription', () => {
+  it('shows a stored AI transcription', () => {
     installRuntime(() => undefined);
     render(
       <EnrichmentPanel
@@ -282,6 +278,15 @@ describe('EnrichmentPanel', () => {
         })}
         onEntryChanged={vi.fn()}
       />,
+    );
+
+    expect(screen.getByLabelText('IPA').textContent).toBe('/əˈkaʊnt/');
+  });
+
+  it('omits the IPA field when the annotation has no transcription', () => {
+    installRuntime(() => undefined);
+    render(
+      <EnrichmentPanel entry={word({ aiAnnotation: annotation })} onEntryChanged={vi.fn()} />,
     );
 
     expect(screen.getByLabelText('Meaning')).toBeTruthy();
