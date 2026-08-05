@@ -369,4 +369,42 @@ describe('queue card enrichment snapshots', () => {
       aiMeaning: '',
     });
   });
+
+  it('carries the AI transcription onto a word card and omits it from a cloze card', () => {
+    const wordQueue = buildReviewQueue({
+      entries: [{
+        kind: 'word', id: 'word-1', text: 'account', normalized: 'account',
+        note: '', tags: [], occurrences: [], createdAt: 1, updatedAt: 1,
+        status: 'inbox',
+        aiAnnotation: {
+          translation: 'tài khoản',
+          insight: {
+            meaning: 'nghĩa', partOfSpeech: '', ipa: '/əˈkaʊnt/',
+            usage: '', example: '', exampleTranslation: '',
+          },
+          rawText: '', provider: 'openai', model: 'gpt-5.6-luna', requestedAt: 2,
+        },
+      }],
+      log: [],
+      settings: { dailyNewLimit: 20 },
+      now: 1000,
+    });
+
+    expect(wordQueue.cards[0]).toMatchObject({ cardKind: 'word', aiIpa: '/əˈkaʊnt/' });
+  });
+
+  it('uses an empty string when a word entry has no AI transcription', () => {
+    const queue = buildReviewQueue({
+      entries: [{
+        kind: 'word', id: 'word-2', text: 'bare', normalized: 'bare',
+        note: '', tags: [], occurrences: [], createdAt: 1, updatedAt: 1,
+        status: 'inbox',
+      }],
+      log: [],
+      settings: { dailyNewLimit: 20 },
+      now: 1000,
+    });
+
+    expect(queue.cards[0]).toMatchObject({ aiIpa: '' });
+  });
 });

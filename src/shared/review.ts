@@ -83,6 +83,11 @@ export interface WordQueueCard {
   googleTranslation: string;
   aiTranslation: string;
   aiMeaning: string;
+  /**
+   * Word cards only. A cloze prompt is a sentence with a blank, so there is no
+   * single word for a transcription to describe.
+   */
+  aiIpa: string;
 }
 
 export interface ClozeQueueCard {

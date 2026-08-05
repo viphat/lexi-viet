@@ -62,6 +62,7 @@ function activeCards(entries: Entry[], now: number): ReviewQueueCard[] {
         note: entry.note,
         surrounding: entry.occurrences[0]?.surrounding ?? '',
         ...enrichmentSnapshot(entry),
+        aiIpa: entry.aiAnnotation?.insight?.ipa ?? '',
       });
       continue;
     }

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { ReviewView } from '../entrypoints/dashboard/ReviewView';
@@ -31,6 +31,7 @@ const wordCard = {
   googleTranslation: '',
   aiTranslation: '',
   aiMeaning: '',
+  aiIpa: '',
 };
 
 const wordCard2 = {
@@ -62,6 +63,27 @@ const clozeCard = {
   aiMeaning: '',
 };
 
+/**
+ * A word card fetches its transcription on mount, so a bare
+ * `mockResolvedValueOnce` chain would hand a queued queue-or-grade response to
+ * the IPA request instead. Every mock answers by request type, and `lookup-ipa`
+ * is answered out of band.
+ */
+function installRuntime(handler: (message: { type: string; [key: string]: unknown }) => unknown) {
+  const sendMessage = vi.fn((message: { type: string; [key: string]: unknown }) =>
+    message.type === 'lookup-ipa'
+      ? Promise.resolve({ ok: true, headwordIpa: [], componentIpa: [] })
+      : Promise.resolve(handler(message)));
+  chrome.runtime.sendMessage = sendMessage as typeof chrome.runtime.sendMessage;
+  return sendMessage;
+}
+
+/** Answers each non-IPA request with the next response, repeating the last. */
+function installSequence(...responses: unknown[]) {
+  const remaining = [...responses];
+  return installRuntime(() => remaining.length > 1 ? remaining.shift() : remaining[0]);
+}
+
 beforeEach(() => fakeBrowser.reset());
 
 afterEach(() => {
@@ -71,7 +93,7 @@ afterEach(() => {
 
 describe('ReviewView', () => {
   it('states the queue context in words and keeps Show answer as the only pre-reveal action', async () => {
-    chrome.runtime.sendMessage = vi.fn().mockResolvedValue(queue({
+    installSequence(queue({
       cards: [wordCard], dueCount: 3, newAdmitted: 1, newAllowanceRemaining: 19,
     }));
     const { container } = render(<ReviewView />);
@@ -85,8 +107,7 @@ describe('ReviewView', () => {
   });
 
   it('reports an empty queue with the next due time', async () => {
-    chrome.runtime.sendMessage = vi.fn()
-      .mockResolvedValue(queue({ nextDue: Date.UTC(2026, 6, 29, 8, 0, 0) }));
+    installSequence(queue({ nextDue: Date.UTC(2026, 6, 29, 8, 0, 0) }));
     render(<ReviewView />);
 
     expect(await screen.findByText('Nothing is due right now.')).toBeTruthy();
@@ -94,18 +115,18 @@ describe('ReviewView', () => {
   });
 
   it('says the daily new-card limit is reached when no allowance remains', async () => {
-    chrome.runtime.sendMessage = vi.fn()
-      .mockResolvedValue(queue({ newAllowanceRemaining: 0 }));
+    installSequence(queue({ newAllowanceRemaining: 0 }));
     render(<ReviewView />);
 
     expect(await screen.findByText('Daily new-card limit reached.')).toBeTruthy();
   });
 
   it('hides the answer until it is revealed, then grades the card', async () => {
-    chrome.runtime.sendMessage = vi.fn()
-      .mockResolvedValueOnce(queue({ cards: [wordCard], newAdmitted: 1 }))
-      .mockResolvedValueOnce({ ok: true, card: { ...card, state: 'learning' } })
-      .mockResolvedValueOnce(queue());
+    const sendMessage = installSequence(
+      queue({ cards: [wordCard], newAdmitted: 1 }),
+      { ok: true, card: { ...card, state: 'learning' } },
+      queue(),
+    );
     const user = userEvent.setup();
     render(<ReviewView />);
 
@@ -117,16 +138,17 @@ describe('ReviewView', () => {
     expect(screen.getByText('Remember this one.')).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: 'Good' }));
-    expect(chrome.runtime.sendMessage).toHaveBeenCalledWith({
+    expect(sendMessage).toHaveBeenCalledWith({
       type: 'grade-card', entryId: 'word-1', grade: 'good',
     });
   });
 
   it('blanks a cloze span and reveals it, sending the cloze id when grading', async () => {
-    chrome.runtime.sendMessage = vi.fn()
-      .mockResolvedValueOnce(queue({ cards: [clozeCard], newAdmitted: 1 }))
-      .mockResolvedValueOnce({ ok: true, card })
-      .mockResolvedValueOnce(queue());
+    const sendMessage = installSequence(
+      queue({ cards: [clozeCard], newAdmitted: 1 }),
+      { ok: true, card },
+      queue(),
+    );
     const user = userEvent.setup();
     render(<ReviewView />);
 
@@ -136,13 +158,13 @@ describe('ReviewView', () => {
     expect(screen.getByText('take it')).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: 'Again' }));
-    expect(chrome.runtime.sendMessage).toHaveBeenCalledWith({
+    expect(sendMessage).toHaveBeenCalledWith({
       type: 'grade-card', entryId: 'sentence-1', clozeId: 'cloze-1', grade: 'again',
     });
   });
 
   it('shows the sentence note and source context on a revealed cloze card', async () => {
-    chrome.runtime.sendMessage = vi.fn().mockResolvedValueOnce(queue({
+    installSequence(queue({
       cards: [{
         ...clozeCard,
         note: 'A formal register.',
@@ -162,23 +184,25 @@ describe('ReviewView', () => {
   });
 
   it('filters the queue to one card kind without issuing a request', async () => {
-    chrome.runtime.sendMessage = vi.fn()
-      .mockResolvedValue(queue({ cards: [wordCard, clozeCard], newAdmitted: 2 }));
+    const sendMessage = installSequence(queue({ cards: [wordCard, clozeCard], newAdmitted: 2 }));
+    const queueCalls = () => sendMessage.mock.calls
+      .filter(([message]) => (message as { type: string }).type === 'list-review-queue');
     const user = userEvent.setup();
     render(<ReviewView />);
 
     await screen.findByText('take into account');
-    expect(chrome.runtime.sendMessage).toHaveBeenCalledTimes(1);
+    expect(queueCalls()).toHaveLength(1);
 
     await user.selectOptions(screen.getByLabelText('Card type'), 'cloze');
     expect(await screen.findByText('We [...] into account.')).toBeTruthy();
-    expect(chrome.runtime.sendMessage).toHaveBeenCalledTimes(1);
+    expect(queueCalls()).toHaveLength(1);
   });
 
   it('drops a card that no longer exists and reports it', async () => {
-    chrome.runtime.sendMessage = vi.fn()
-      .mockResolvedValueOnce(queue({ cards: [wordCard], newAdmitted: 1 }))
-      .mockResolvedValueOnce({ ok: false, code: 'ENTRY_NOT_FOUND' });
+    installSequence(
+      queue({ cards: [wordCard], newAdmitted: 1 }),
+      { ok: false, code: 'ENTRY_NOT_FOUND' },
+    );
     const user = userEvent.setup();
     render(<ReviewView />);
 
@@ -192,9 +216,10 @@ describe('ReviewView', () => {
   });
 
   it('slides the next card into place when grading the current one fails', async () => {
-    chrome.runtime.sendMessage = vi.fn()
-      .mockResolvedValueOnce(queue({ cards: [wordCard, wordCard2], newAdmitted: 2 }))
-      .mockResolvedValueOnce({ ok: false, code: 'ENTRY_NOT_FOUND' });
+    installSequence(
+      queue({ cards: [wordCard, wordCard2], newAdmitted: 2 }),
+      { ok: false, code: 'ENTRY_NOT_FOUND' },
+    );
     const user = userEvent.setup();
     render(<ReviewView />);
 
@@ -209,8 +234,7 @@ describe('ReviewView', () => {
   });
 
   it('offers dictionary lookup and pronunciation on a revealed word card', async () => {
-    chrome.runtime.sendMessage = vi.fn()
-      .mockResolvedValueOnce(queue({ cards: [wordCard], newAdmitted: 1 }));
+    installSequence(queue({ cards: [wordCard], newAdmitted: 1 }));
     const user = userEvent.setup();
     render(<ReviewView />);
 
@@ -222,9 +246,10 @@ describe('ReviewView', () => {
   });
 
   it('looks up the dictionary for the revealed word card and renders the definition', async () => {
-    chrome.runtime.sendMessage = vi.fn()
-      .mockResolvedValueOnce(queue({ cards: [wordCard], newAdmitted: 1 }))
-      .mockResolvedValueOnce(lookupResult);
+    const sendMessage = installSequence(
+      queue({ cards: [wordCard], newAdmitted: 1 }),
+      lookupResult,
+    );
     const user = userEvent.setup();
     render(<ReviewView />);
 
@@ -232,16 +257,17 @@ describe('ReviewView', () => {
     await user.click(screen.getByRole('button', { name: 'Show answer' }));
     await user.click(screen.getByRole('button', { name: 'Look up dictionary' }));
 
-    expect(chrome.runtime.sendMessage).toHaveBeenLastCalledWith({
+    expect(sendMessage).toHaveBeenLastCalledWith({
       type: 'lookup-dictionary', entryId: 'word-1',
     });
     expect(await screen.findByText('tính đến')).toBeTruthy();
   });
 
   it('plays pronunciation for the revealed word card', async () => {
-    chrome.runtime.sendMessage = vi.fn()
-      .mockResolvedValueOnce(queue({ cards: [wordCard], newAdmitted: 1 }))
-      .mockResolvedValueOnce({ ok: true });
+    const sendMessage = installSequence(
+      queue({ cards: [wordCard], newAdmitted: 1 }),
+      { ok: true },
+    );
     const user = userEvent.setup();
     render(<ReviewView />);
 
@@ -249,14 +275,13 @@ describe('ReviewView', () => {
     await user.click(screen.getByRole('button', { name: 'Show answer' }));
     await user.click(screen.getByRole('button', { name: 'Play pronunciation' }));
 
-    expect(chrome.runtime.sendMessage).toHaveBeenLastCalledWith({
+    expect(sendMessage).toHaveBeenLastCalledWith({
       type: 'play-pronunciation', entryId: 'word-1',
     });
   });
 
   it('offers no dictionary or pronunciation action on a revealed cloze card', async () => {
-    chrome.runtime.sendMessage = vi.fn()
-      .mockResolvedValueOnce(queue({ cards: [clozeCard], newAdmitted: 1 }));
+    installSequence(queue({ cards: [clozeCard], newAdmitted: 1 }));
     const user = userEvent.setup();
     render(<ReviewView />);
 
@@ -269,10 +294,11 @@ describe('ReviewView', () => {
 
   it('refetches the queue when grading the last card drains the session', async () => {
     const soon = Date.UTC(2026, 6, 29, 8, 0, 0);
-    chrome.runtime.sendMessage = vi.fn()
-      .mockResolvedValueOnce(queue({ cards: [wordCard], dueCount: 1, newAdmitted: 1 }))
-      .mockResolvedValueOnce({ ok: true, card: { ...card, state: 'learning' } })
-      .mockResolvedValueOnce(queue({ dueCount: 0, newAdmitted: 0, nextDue: soon }));
+    const sendMessage = installSequence(
+      queue({ cards: [wordCard], dueCount: 1, newAdmitted: 1 }),
+      { ok: true, card: { ...card, state: 'learning' } },
+      queue({ dueCount: 0, newAdmitted: 0, nextDue: soon }),
+    );
     const user = userEvent.setup();
     render(<ReviewView />);
 
@@ -285,15 +311,16 @@ describe('ReviewView', () => {
     expect(await screen.findByText('Nothing is due right now.')).toBeTruthy();
     expect(screen.getByText(new Date(soon).toLocaleString())).toBeTruthy();
     expect(
-      (chrome.runtime.sendMessage as ReturnType<typeof vi.fn>).mock.calls
+      sendMessage.mock.calls
         .filter(([message]) => (message as { type: string }).type === 'list-review-queue'),
     ).toHaveLength(2);
   });
 
   it('keeps serving cards without refetching until the last one is graded', async () => {
-    chrome.runtime.sendMessage = vi.fn()
-      .mockResolvedValueOnce(queue({ cards: [wordCard, wordCard2], newAdmitted: 2 }))
-      .mockResolvedValueOnce({ ok: true, card: { ...card, state: 'learning' } });
+    const sendMessage = installSequence(
+      queue({ cards: [wordCard, wordCard2], newAdmitted: 2 }),
+      { ok: true, card: { ...card, state: 'learning' } },
+    );
     const user = userEvent.setup();
     render(<ReviewView />);
 
@@ -303,13 +330,13 @@ describe('ReviewView', () => {
 
     expect(await screen.findByText('bear in mind')).toBeTruthy();
     expect(
-      (chrome.runtime.sendMessage as ReturnType<typeof vi.fn>).mock.calls
+      sendMessage.mock.calls
         .filter(([message]) => (message as { type: string }).type === 'list-review-queue'),
     ).toHaveLength(1);
   });
 
   it('reports a malformed queue response instead of crashing the tab', async () => {
-    chrome.runtime.sendMessage = vi.fn().mockResolvedValue({ cards: [] });
+    installSequence({ cards: [] });
     render(<ReviewView />);
 
     expect((await screen.findByRole('alert')).textContent)
@@ -321,10 +348,14 @@ describe('ReviewView', () => {
     const deferred = new Promise((resolve) => {
       resolveGrade = resolve;
     });
-    chrome.runtime.sendMessage = vi.fn()
-      .mockResolvedValueOnce(queue({ cards: [wordCard], newAdmitted: 1 }))
-      .mockImplementationOnce(() => deferred)
-      .mockResolvedValueOnce(queue());
+    let queueCall = 0;
+    installRuntime((message) => {
+      if (message.type === 'list-review-queue') {
+        queueCall += 1;
+        return queueCall === 1 ? queue({ cards: [wordCard], newAdmitted: 1 }) : queue();
+      }
+      return deferred;
+    });
     const user = userEvent.setup();
     render(<ReviewView />);
 
@@ -346,7 +377,7 @@ describe('ReviewView', () => {
   });
 
   it('shows stored Vietnamese read-only on reveal, with no request buttons', async () => {
-    chrome.runtime.sendMessage = vi.fn().mockResolvedValue({
+    installSequence({
       cards: [{
         cardKind: 'word',
         entryId: 'word-1',
@@ -361,6 +392,7 @@ describe('ReviewView', () => {
         googleTranslation: 'tài khoản',
         aiTranslation: 'tài khoản (AI)',
         aiMeaning: 'nghĩa tiếng Việt',
+        aiIpa: '',
       }],
       dueCount: 0,
       newAdmitted: 1,
@@ -379,5 +411,53 @@ describe('ReviewView', () => {
     expect(screen.getByLabelText('Meaning').textContent).toBe('nghĩa tiếng Việt');
     expect(screen.queryByRole('button', { name: 'Translate' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Explain with AI' })).toBeNull();
+  });
+
+  it('renders no transcription row when neither the dictionary nor the card has one', async () => {
+    installRuntime((message) => message.type === 'list-review-queue'
+      ? queue({ cards: [wordCard], newAdmitted: 1 })
+      : undefined);
+    const { container } = render(<ReviewView />);
+
+    await screen.findByText('take into account');
+    await waitFor(() => expect(container.querySelector('.ipa-line')).toBeNull());
+  });
+
+  it('renders the dictionary transcription under the prompt', async () => {
+    const sendMessage = vi.fn((message: { type: string; entryId?: string }) => Promise.resolve(
+      message.type === 'lookup-ipa'
+        ? { ok: true, headwordIpa: [{ label: 'UK', value: '/teɪk ɪn əˈkaʊnt/' }], componentIpa: [] }
+        : queue({ cards: [wordCard], newAdmitted: 1 }),
+    ));
+    chrome.runtime.sendMessage = sendMessage as typeof chrome.runtime.sendMessage;
+    render(<ReviewView />);
+
+    expect(await screen.findByText('/teɪk ɪn əˈkaʊnt/')).toBeTruthy();
+    expect(sendMessage).toHaveBeenCalledWith({ type: 'lookup-ipa', entryId: 'word-1' });
+  });
+
+  it('falls back to the card AI transcription and marks it', async () => {
+    installRuntime((message) => message.type === 'list-review-queue'
+      ? queue({ cards: [{ ...wordCard, aiIpa: '/əˈkaʊnt/' }], newAdmitted: 1 })
+      : undefined);
+    render(<ReviewView />);
+
+    expect(await screen.findByText('/əˈkaʊnt/')).toBeTruthy();
+    expect(screen.getByRole('note', {
+      name: 'Pronunciation from an AI annotation, not the dictionary',
+    })).toBeTruthy();
+  });
+
+  it('shows no transcription on a cloze card', async () => {
+    const sendMessage = installRuntime((message) => message.type === 'list-review-queue'
+      ? queue({ cards: [clozeCard], newAdmitted: 1 })
+      : undefined);
+    const { container } = render(<ReviewView />);
+
+    await screen.findByText('We [...] into account.');
+    expect(container.querySelector('.ipa-line')).toBeNull();
+    expect(sendMessage).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'lookup-ipa' }),
+    );
   });
 });

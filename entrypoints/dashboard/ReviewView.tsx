@@ -16,6 +16,8 @@ import {
   type ReviewQueueCard,
 } from '../../src/shared/review';
 import { LookupDetail, type DictionaryFeedback } from './DictionaryPanel';
+import { IpaLine } from './IpaLine';
+import { emptyIpa, requestEntryIpa, withAiFallback, type EntryIpa } from './ipa-lookup';
 
 type KindFilter = 'all' | CardKind;
 
@@ -97,6 +99,8 @@ export function ReviewView() {
   const [lookupResult, setLookupResult] = useState<DictionaryLookupResult | null>(null);
   const [dictionaryFeedback, setDictionaryFeedback] = useState<DictionaryFeedback | null>(null);
   const lookupGeneration = useRef(0);
+  const [entryIpa, setEntryIpa] = useState<EntryIpa>(emptyIpa());
+  const ipaGeneration = useRef(0);
 
   const resetLookup = () => {
     lookupGeneration.current += 1;
@@ -131,6 +135,18 @@ export function ReviewView() {
     [queue, filter],
   );
   const current = visible[index] ?? null;
+  const currentWordId = current?.cardKind === 'word' ? current.entryId : null;
+
+  useEffect(() => {
+    const generation = ipaGeneration.current + 1;
+    ipaGeneration.current = generation;
+    setEntryIpa(emptyIpa());
+    if (currentWordId === null) return;
+
+    void requestEntryIpa(currentWordId).then((result) => {
+      if (generation === ipaGeneration.current) setEntryIpa(result);
+    });
+  }, [currentWordId]);
 
   const grade = async (value: ReviewGrade) => {
     if (!current || grading) return;
@@ -266,7 +282,13 @@ export function ReviewView() {
             {current.cardKind === 'word' ? 'Word or phrase' : 'Sentence cloze'}
           </p>
           {current.cardKind === 'word' ? (
-            <p className="review-prompt">{current.text}</p>
+            <>
+              <p className="review-prompt">{current.text}</p>
+              {/* Deliberately visible before the reveal. The answer being
+                  tested is the Vietnamese meaning; how the prompt is
+                  pronounced is an attribute of the question. */}
+              <IpaLine {...withAiFallback(entryIpa, current.aiIpa)} />
+            </>
           ) : (
             <ClozePrompt card={current} revealed={revealed} />
           )}
