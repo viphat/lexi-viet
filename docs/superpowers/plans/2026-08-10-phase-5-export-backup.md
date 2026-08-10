@@ -1963,7 +1963,7 @@ describe('restoreBackup', () => {
     await restoreBackup(document([word('restored')]));
 
     expect(await getAiKey()).toBe('sk-keep-me');
-    expect((await getDictionaryStatus()).state).not.toBe('absent');
+    expect((await getDictionaryStatus()).available).toBe(true);
   });
 
   it('reports a full store as a quota failure and writes nothing', async () => {
