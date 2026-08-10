@@ -79,4 +79,15 @@ describe('WXT configuration', () => {
       new Set([...expectedProviderOrigins, `${translationOrigin}/*`]),
     );
   });
+
+  // Phase 5 saves files with an object-URL anchor click, which needs no
+  // permission. `chrome.downloads` would add the install warning "Manage your
+  // downloads" in exchange for a Save As dialog, which is not worth it for an
+  // extension whose README sells a five-permission footprint.
+  it('adds no permission for export and backup', () => {
+    expect(config.manifest?.permissions).toEqual([
+      'activeTab', 'contextMenus', 'scripting', 'storage', 'tts', 'unlimitedStorage',
+    ]);
+    expect(config.manifest?.permissions).not.toContain('downloads');
+  });
 });

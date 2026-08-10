@@ -70,6 +70,21 @@ These are not style preferences. Breaking one is a defect.
   or error message. It lives under its own `aiCredential` storage key so Phase 5
   backup and Phase 6 sync can exclude it by an explicit allowlist — a denylist
   would leak any credential a later phase adds.
+- **A backup is composed from named getters, never from a storage dump.**
+  `readBackupSnapshot` calls `listEntries`, `listReviewLog`, `getReviewSettings`,
+  and `getAiSettings` by name. The API key and dictionary are absent because
+  nothing asked for them — an allowlist, not a filter. A denylist would leak
+  whatever credential a later phase adds. `restoreBackup` writes all four keys in
+  one `setLocal` call so a quota failure cannot half-apply, and touches neither
+  `aiCredential` nor any `dictionaryShard:` key.
+- **`zip.ts`, `vault-export.ts`, and `backup.ts` are pure.** No browser API, no
+  clock read: they take `exportedAt`/`modifiedAt` as parameters.
+  `tests/architecture.test.ts` enforces this.
+- **Exported frontmatter is quoted as a security control.** Entry text, notes,
+  tags, and AI output are untrusted; a value containing a newline could forge a
+  frontmatter field. Every scalar is double-quoted with `"` and `\` escaped and
+  control characters stripped. This is the export-side counterpart of rendering
+  untrusted text only as a plain React text node.
 
 ## Permissions
 
@@ -175,5 +190,8 @@ data; users convert a local file with `scripts/convert-kaikki.mjs` and import it
 | `src/lib/net.ts` | Sole `fetch` caller: timeout, abort, status-to-code mapping. |
 | `src/lib/translate.ts` | Google-compatible translation request and parsing. |
 | `src/lib/ai.ts` | OpenAI-compatible AI request, parsing, insight validation. |
+| `src/lib/zip.ts` | Stored-method ZIP container and CRC-32. Pure. |
+| `src/lib/vault-export.ts` | Entry-to-Markdown note rendering. Pure. |
+| `src/lib/backup.ts` | Backup document build and validation. Pure. |
 | `src/shared/` | Types shared across background, UI, and lib. |
 | `docs/superpowers/specs/`, `docs/superpowers/plans/` | Phase designs and implementation plans. |

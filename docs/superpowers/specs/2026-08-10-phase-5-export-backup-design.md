@@ -86,12 +86,25 @@ Phase 5 adds no field to any stored record. It reads what exists and writes it
 back. Two new shapes live in `src/shared/backup.ts`:
 
 ```ts
-/** What a single read of storage yields. Assembled from named getters only. */
+/**
+ * One read of the learner's own data. Assembled in `entry-store.ts` from four
+ * NAMED getters, never by enumerating storage keys: the API key and the
+ * dictionary are absent because nothing asked for them, which is what makes
+ * the exclusion structural instead of a filter someone must remember to
+ * maintain.
+ */
 interface BackupSnapshot {
   entries: Entry[];
   reviewLog: ReviewLogRecord[];
   reviewSettings: ReviewSettings;
   aiSettings: AiSettings;
+  /**
+   * Stamped by `entry-store.ts`, which is allowed to read the clock. It
+   * travels with the snapshot so the dashboard never calls `Date.now()` — the
+   * clock is read only in background-side code, and a filename stamp is not a
+   * reason to break that.
+   */
+  exportedAt: number;
 }
 
 interface BackupDocument {
@@ -173,7 +186,7 @@ would be sufficient:
 | `src/shared/backup.ts` | Document and snapshot types, runtime request and result types, error codes. |
 | `src/lib/zip.ts` | `buildZip(files) → Uint8Array`. Local file headers, central directory, end-of-central-directory, CRC-32, stored method. |
 | `src/lib/vault-export.ts` | `buildVaultNotes(entries) → VaultFile[]`. Slugs, collision suffixes, YAML quoting, Vietnamese headings, README. |
-| `src/lib/backup.ts` | `buildBackupDocument(...)` and `parseBackupDocument(text)`. |
+| `src/lib/backup.ts` | `buildBackupDocument(snapshot, appVersion)` and `parseBackupDocument(text)`. |
 | `src/lib/entry-store.ts` | `readBackupSnapshot()` and `restoreBackup(document)`. |
 | `entrypoints/background.ts` | Routes `export-snapshot` and `restore-backup`. |
 | `entrypoints/dashboard/BackupPanel.tsx` | Settings section: two download actions, one confirmed restore. |

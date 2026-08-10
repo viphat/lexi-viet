@@ -18,7 +18,7 @@ The current version is **0.2.0**. It lives in one place, `package.json`, and WXT
 copies it into the generated manifest, so the extension you load always reports
 the same number.
 
-LexiViet is deliberately pre-1.0. Phases 1–4 are built, phases 5–6 are not, and
+LexiViet is deliberately pre-1.0. Phases 1–5 are built, phase 6 is not, and
 nothing has been published to the Chrome Web Store — the `1.0.0` the project
 carried before this correction was WXT's scaffolding default, not a release.
 `1.0.0` is reserved for the first build that ships the full phase set. Releases
@@ -71,7 +71,8 @@ npm run build
 | 2 | Import an English-to-Vietnamese dictionary; local English pronunciation |
 | 3 | FSRS review of words, sentence clozes, and study statistics |
 | 4 | Explicit-click translation and bring-your-own-key AI explanation |
-| 5–6 | Export/backup, encrypted folder sync (not yet built) |
+| 5 | Obsidian-ready Markdown/ZIP export and versioned backup/restore |
+| 6 | Encrypted folder sync (not yet built) |
 
 The required permission set is exactly `activeTab`, `contextMenus`, `scripting`,
 `storage`, and `tts`, and there are no `host_permissions`. Phase 4 added four
@@ -150,6 +151,37 @@ to the text; a phrase with no transcription of its own shows one per word
 instead. With no dictionary match, the transcription an **Explain with AI**
 request returned is shown instead, marked **AI** to note it was generated
 rather than attested by the dictionary.
+
+## Export and backup
+
+The dashboard's **Settings** tab offers two downloads and one restore.
+
+**Export vault (.zip)** writes one Markdown note per entry, with Vietnamese
+headings and YAML frontmatter carrying tags, source URL, capture date, and
+review state. Unzip it into an Obsidian vault or read the Markdown anywhere. It
+is one-way: LexiViet never reads those notes back, and editing them changes
+nothing in the extension.
+
+**Download backup (.json)** writes a versioned document holding your entries,
+review scheduling, review history, and AI provider choice. This is the restore
+path.
+
+A backup **excludes your API key and your imported dictionary**. The key is left
+out so a backup is not a credential you have to guard; the dictionary is left out
+because it is far larger than everything else combined, you already have the file
+you imported, and a backup carrying Kaikki-derived text would make you a
+redistributor under CC BY-SA. Keep your dictionary file alongside your backup.
+
+**Restoring replaces.** Your entries, review scheduling, and review history
+become exactly what the file holds, after you confirm. Your API key and imported
+dictionary are untouched. A backup whose optional annotations are damaged still
+restores: the malformed ones are discarded and reported by kind, so a partial
+recovery never presents itself as a clean one. Malformed *required* data rejects
+the file and writes nothing.
+
+Export and backup add **no permission** and make no network request. Files are
+saved with an object-URL anchor click, so they land in your browser's default
+download folder.
 
 ## Phase 1 scope
 

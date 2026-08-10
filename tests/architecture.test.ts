@@ -24,6 +24,25 @@ const sourceFilePattern = /\.tsx?$/;
 const fetchAllowlist = new Set(['src/lib/net.ts']);
 const storageLocalAllowlist = new Set(['src/lib/entry-store.ts']);
 
+/**
+ * Phase 5's three builders are pure by design: bytes in, bytes out. Keeping the
+ * browser API out of them is what lets them be tested with byte assertions and
+ * no mocks, so it is asserted rather than trusted.
+ */
+const pureBuilders = ['src/lib/zip.ts', 'src/lib/vault-export.ts', 'src/lib/backup.ts'];
+
+/**
+ * The export time is stamped in `entry-store.ts` and travels on the snapshot,
+ * so the export surface has no reason to read the clock. Left unasserted, a
+ * `Date.now()` for a filename would quietly reintroduce the thing the
+ * background-only clock rule exists to prevent.
+ */
+const clocklessExportFiles = [
+  ...pureBuilders,
+  'entrypoints/dashboard/BackupPanel.tsx',
+  'entrypoints/dashboard/download.ts',
+];
+
 function collectSourceFiles(dir: string, files: string[] = []): string[] {
   for (const entry of readdirSync(dir)) {
     if (excludedDirs.has(entry)) continue;
@@ -71,6 +90,29 @@ describe('architecture boundaries', () => {
     expect(
       offenders,
       `storage.local access found outside src/lib/entry-store.ts in: ${offenders.join(', ') || '(none)'}`,
+    ).toEqual([]);
+  });
+
+  it('keeps the export and backup builders free of any browser API', () => {
+    const offenders = pureBuilders.filter((relativePath) => {
+      const source = readFileSync(join(projectRoot, relativePath), 'utf8');
+      return /from 'wxt\/browser'/.test(source) || /\b(?:chrome|browser)\./.test(source);
+    });
+
+    expect(
+      offenders,
+      `browser API found in pure builders: ${offenders.join(', ') || '(none)'}`,
+    ).toEqual([]);
+  });
+
+  it('reads no clock anywhere in the export and backup surface', () => {
+    const offenders = clocklessExportFiles.filter((relativePath) =>
+      /Date\.now\(\)/.test(readFileSync(join(projectRoot, relativePath), 'utf8')),
+    );
+
+    expect(
+      offenders,
+      `Date.now() found outside background-side code in: ${offenders.join(', ') || '(none)'}`,
     ).toEqual([]);
   });
 });
