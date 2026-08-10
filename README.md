@@ -12,6 +12,18 @@ needs an optional host permission you grant at the moment of first use. Nothing 
 sent automatically, there is no bulk action, capture and review never reach the
 network, and dictionary data and speech are always local.
 
+## Version
+
+The current version is **0.2.0**. It lives in one place, `package.json`, and WXT
+copies it into the generated manifest, so the extension you load always reports
+the same number.
+
+LexiViet is deliberately pre-1.0. Phases 1–4 are built, phases 5–6 are not, and
+nothing has been published to the Chrome Web Store — the `1.0.0` the project
+carried before this correction was WXT's scaffolding default, not a release.
+`1.0.0` is reserved for the first build that ships the full phase set. Releases
+are tagged `v<version>`, so this one is `v0.2.0`.
+
 ## Prerequisites
 
 - Node.js LTS
