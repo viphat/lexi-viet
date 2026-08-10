@@ -93,6 +93,35 @@ describe('BackupPanel', () => {
     expect(created).toHaveLength(0);
   });
 
+  it('refuses to save a backup of an empty collection instead of writing an empty file', async () => {
+    chrome.runtime.sendMessage = vi.fn().mockResolvedValue(snapshot([]));
+    render(<BackupPanel />);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Download backup (.json)' }));
+
+    expect((await screen.findByRole('alert')).textContent)
+      .toContain('Nothing to export yet.');
+    expect(created).toHaveLength(0);
+  });
+
+  it('ignores a second click on the export button while the first is in flight', async () => {
+    // A snapshot read that never resolves keeps the button disabled long
+    // enough to observe: the second click lands while `busy` is still true.
+    let resolveSnapshot!: (value: unknown) => void;
+    chrome.runtime.sendMessage = vi.fn(() => new Promise((resolve) => {
+      resolveSnapshot = resolve;
+    }));
+    render(<BackupPanel />);
+
+    const button = screen.getByRole('button', { name: 'Export vault (.zip)' });
+    await userEvent.click(button);
+    await userEvent.click(button);
+    resolveSnapshot(snapshot([word('a')]));
+    await screen.findByRole('status');
+
+    expect(created).toHaveLength(1);
+  });
+
   // Replace-all destroys data, so the confirmation is a gate rather than a
   // notice: the file input must not be usable until it is acknowledged.
   it('keeps the restore input disabled until the warning is acknowledged', async () => {
@@ -153,6 +182,93 @@ describe('BackupPanel', () => {
     expect(status).toContain('Restored 3 entries');
     expect(status).toContain('2 review cards');
     expect(status).toContain('1 AI annotation');
+  });
+
+  it('names discarded clozes and translations', async () => {
+    chrome.runtime.sendMessage = vi.fn().mockResolvedValue({
+      ok: true,
+      entries: 3,
+      discarded: {
+        review: 0, clozes: 4, googleTranslation: 1, aiAnnotation: 0,
+        reviewSettings: 0, aiSettings: 0, reviewLogTrimmed: 0,
+      },
+    });
+    render(<BackupPanel />);
+
+    await userEvent.click(screen.getByLabelText(/I understand/i));
+    await userEvent.upload(
+      fileInput(),
+      new File(['{}'], 'backup.json', { type: 'application/json' }),
+    );
+
+    const status = (await screen.findByRole('status')).textContent ?? '';
+    expect(status).toContain('4 clozes');
+    expect(status).toContain('1 translation');
+  });
+
+  it('names discarded settings', async () => {
+    chrome.runtime.sendMessage = vi.fn().mockResolvedValue({
+      ok: true,
+      entries: 3,
+      discarded: {
+        review: 0, clozes: 0, googleTranslation: 0, aiAnnotation: 0,
+        reviewSettings: 1, aiSettings: 1, reviewLogTrimmed: 0,
+      },
+    });
+    render(<BackupPanel />);
+
+    await userEvent.click(screen.getByLabelText(/I understand/i));
+    await userEvent.upload(
+      fileInput(),
+      new File(['{}'], 'backup.json', { type: 'application/json' }),
+    );
+
+    const status = (await screen.findByRole('status')).textContent ?? '';
+    expect(status).toContain('your review settings');
+    expect(status).toContain('your AI provider settings');
+  });
+
+  it('pluralises a single discarded review log record', async () => {
+    chrome.runtime.sendMessage = vi.fn().mockResolvedValue({
+      ok: true,
+      entries: 3,
+      discarded: {
+        review: 0, clozes: 0, googleTranslation: 0, aiAnnotation: 0,
+        reviewSettings: 0, aiSettings: 0, reviewLogTrimmed: 1,
+      },
+    });
+    render(<BackupPanel />);
+
+    await userEvent.click(screen.getByLabelText(/I understand/i));
+    await userEvent.upload(
+      fileInput(),
+      new File(['{}'], 'backup.json', { type: 'application/json' }),
+    );
+
+    const status = (await screen.findByRole('status')).textContent ?? '';
+    expect(status).toContain('1 older review log record.');
+    expect(status).not.toContain('1 older review log records');
+  });
+
+  it('pluralises multiple discarded review log records', async () => {
+    chrome.runtime.sendMessage = vi.fn().mockResolvedValue({
+      ok: true,
+      entries: 3,
+      discarded: {
+        review: 0, clozes: 0, googleTranslation: 0, aiAnnotation: 0,
+        reviewSettings: 0, aiSettings: 0, reviewLogTrimmed: 5,
+      },
+    });
+    render(<BackupPanel />);
+
+    await userEvent.click(screen.getByLabelText(/I understand/i));
+    await userEvent.upload(
+      fileInput(),
+      new File(['{}'], 'backup.json', { type: 'application/json' }),
+    );
+
+    const status = (await screen.findByRole('status')).textContent ?? '';
+    expect(status).toContain('5 older review log records');
   });
 
   it.each([
