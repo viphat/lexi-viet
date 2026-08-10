@@ -1,3 +1,4 @@
+import type { BackupRuntimeRequest } from './backup';
 import type { DictionaryRuntimeRequest } from './dictionary';
 import type {
   AiAnnotation,
@@ -87,7 +88,8 @@ export type LexiVietRequest =
   | DictionaryRuntimeRequest
   | { type: 'play-pronunciation'; entryId: string }
   | ReviewRuntimeRequest
-  | EnrichmentRuntimeRequest;
+  | EnrichmentRuntimeRequest
+  | BackupRuntimeRequest;
 
 export type EntryWordActionErrorCode = 'ENTRY_NOT_FOUND' | 'ENTRY_NOT_WORD';
 

@@ -1,6 +1,7 @@
 import { browser } from 'wxt/browser';
 import { readActiveSelection } from '../src/lib/active-selection';
 import { fetchAiAnnotation } from '../src/lib/ai';
+import { parseBackupDocument } from '../src/lib/backup';
 import { captureEntry } from '../src/lib/capture-service';
 import { lookupDictionary, lookupIpa } from '../src/lib/dictionary';
 import {
@@ -19,9 +20,11 @@ import {
   listEntries,
   listReviewLog,
   patchEntry,
+  readBackupSnapshot,
   readDictionarySlice,
   readEnrichmentTarget,
   removeCloze,
+  restoreBackup,
   restoreDefaultDictionary,
   saveAiKey,
   saveAiSettings,
@@ -33,6 +36,7 @@ import {
 import { playPronunciation } from '../src/lib/pronunciation';
 import { buildReviewQueue, deriveStatistics } from '../src/lib/review-queue';
 import { fetchTranslation } from '../src/lib/translate';
+import type { RestoreBackupResult } from '../src/shared/backup';
 import {
   aiProviders,
   findProvider,
@@ -208,6 +212,26 @@ async function aiSettingsView(): Promise<AiSettingsView> {
   return { ...settings, keyConfigured: key !== '' };
 }
 
+/**
+ * Validation runs here rather than in the dashboard because this is where the
+ * write is decided: the panel sends file text and never a document it could
+ * have adjusted on the way. A parse failure returns before any `set`.
+ */
+async function restoreFromText(text: string): Promise<RestoreBackupResult> {
+  const parsed = parseBackupDocument(text);
+  if (!parsed.ok) return { ok: false, code: parsed.code };
+
+  try {
+    const entries = await restoreBackup(parsed.document);
+    return { ok: true, entries, discarded: parsed.discarded };
+  } catch (error) {
+    if (error instanceof StorageQuotaExceededError) {
+      return { ok: false, code: 'STORAGE_QUOTA_EXCEEDED' };
+    }
+    throw error;
+  }
+}
+
 export async function handleRequest(
   request: LexiVietRequest,
   tabId?: number,
@@ -340,6 +364,10 @@ export async function handleRequest(
     case 'clear-ai-key':
       await clearAiKey();
       return { ok: true };
+    case 'export-snapshot':
+      return readBackupSnapshot();
+    case 'restore-backup':
+      return restoreFromText(request.text);
   }
 }
 
