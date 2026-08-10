@@ -169,3 +169,130 @@ describe('parseBackupDocument', () => {
     expect(result.discarded.aiSettings).toBe(1);
   });
 });
+
+const card = {
+  state: 'review', due: 5_000, stability: 3.1, difficulty: 5.2,
+  elapsedDays: 1, scheduledDays: 4, learningSteps: 0, reps: 3, lapses: 0,
+};
+
+describe('parseBackupDocument optional annotations', () => {
+  it('keeps a valid review card, cloze, translation, and AI annotation', () => {
+    const result = parseBackupDocument(documentText({
+      entries: [
+        word({
+          review: card,
+          googleTranslation: {
+            text: 'cân nhắc', detectedSourceLanguage: 'en', requestedAt: 1,
+          },
+          aiAnnotation: {
+            translation: 'cân nhắc',
+            insight: {
+              meaning: 'cân nhắc', partOfSpeech: 'động từ', usage: 'u',
+              example: 'e', exampleTranslation: 'et',
+            },
+            rawText: '{}', provider: 'openai', model: 'gpt-5.6-luna', requestedAt: 2,
+          },
+        }),
+        {
+          kind: 'sentence', id: 's1', text: 'A sentence here.', note: '', tags: [],
+          createdAt: 1, updatedAt: 1, status: 'inbox',
+          source: {
+            sourceTitle: 't', sourceUrl: 'https://x.example', sourceDomain: 'x.example',
+            surrounding: 's', capturedAt: 1,
+          },
+          clozes: [{ id: 'c1', tokenStart: 0, tokenEnd: 1, createdAt: 1, review: card }],
+        },
+      ],
+    }));
+    if (!result.ok) throw new Error(`expected ok, got ${result.code}`);
+
+    const [first, second] = result.document.entries;
+    expect(first.kind === 'word' && first.review?.state).toBe('review');
+    expect(first.googleTranslation?.text).toBe('cân nhắc');
+    expect(first.aiAnnotation?.insight?.partOfSpeech).toBe('động từ');
+    expect(second.kind === 'sentence' && second.clozes).toHaveLength(1);
+    expect(result.discarded).toMatchObject({
+      review: 0, clozes: 0, googleTranslation: 0, aiAnnotation: 0,
+    });
+  });
+
+  it('drops a malformed review card but keeps the entry and counts the loss', () => {
+    const result = parseBackupDocument(documentText({
+      entries: [word({ review: { state: 'sideways', due: 'soon' } })],
+    }));
+    if (!result.ok) throw new Error(`expected ok, got ${result.code}`);
+
+    const [entry] = result.document.entries;
+    expect(entry.id).toBe('w1');
+    expect(entry.kind === 'word' && entry.review).toBeUndefined();
+    expect(result.discarded.review).toBe(1);
+  });
+
+  it('drops a malformed AI annotation but keeps a valid Google translation', () => {
+    const result = parseBackupDocument(documentText({
+      entries: [word({
+        googleTranslation: {
+          text: 'cân nhắc', detectedSourceLanguage: 'en', requestedAt: 1,
+        },
+        aiAnnotation: { translation: 42 },
+      })],
+    }));
+    if (!result.ok) throw new Error(`expected ok, got ${result.code}`);
+
+    const [entry] = result.document.entries;
+    expect(entry.googleTranslation?.text).toBe('cân nhắc');
+    expect(entry.aiAnnotation).toBeUndefined();
+    expect(result.discarded.aiAnnotation).toBe(1);
+    expect(result.discarded.googleTranslation).toBe(0);
+  });
+
+  // A null insight is valid: the AI reply did not yield JSON and `rawText`
+  // holds it. Dropping the whole annotation would lose the translation too.
+  it('keeps an AI annotation whose insight is null', () => {
+    const result = parseBackupDocument(documentText({
+      entries: [word({
+        aiAnnotation: {
+          translation: 'cân nhắc', insight: null, rawText: 'not json',
+          provider: 'deepseek', model: 'deepseek-v4-flash', requestedAt: 1,
+        },
+      })],
+    }));
+    if (!result.ok) throw new Error(`expected ok, got ${result.code}`);
+
+    expect(result.document.entries[0].aiAnnotation?.insight).toBeNull();
+    expect(result.discarded.aiAnnotation).toBe(0);
+  });
+
+  it('drops only the malformed clozes and counts each one', () => {
+    const result = parseBackupDocument(documentText({
+      entries: [{
+        kind: 'sentence', id: 's1', text: 'A sentence here.', note: '', tags: [],
+        createdAt: 1, updatedAt: 1, status: 'inbox',
+        source: {
+          sourceTitle: 't', sourceUrl: 'https://x.example', sourceDomain: 'x.example',
+          surrounding: 's', capturedAt: 1,
+        },
+        clozes: [
+          { id: 'c1', tokenStart: 0, tokenEnd: 1, createdAt: 1, review: card },
+          { id: 'c2', tokenStart: 'two', tokenEnd: 3, createdAt: 1, review: card },
+          { id: 'c3', tokenStart: 1, tokenEnd: 2, createdAt: 1 },
+        ],
+      }],
+    }));
+    if (!result.ok) throw new Error(`expected ok, got ${result.code}`);
+
+    const [entry] = result.document.entries;
+    expect(entry.kind === 'sentence' && entry.clozes?.map((cloze) => cloze.id)).toEqual(['c1']);
+    expect(result.discarded.clozes).toBe(2);
+  });
+
+  it('never throws on a wildly malformed optional field', () => {
+    expect(() => parseBackupDocument(documentText({
+      entries: [word({
+        review: [] as never,
+        googleTranslation: 'nope' as never,
+        aiAnnotation: 0 as never,
+      })],
+    }))).not.toThrow();
+  });
+});

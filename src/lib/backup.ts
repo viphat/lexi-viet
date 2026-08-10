@@ -7,7 +7,14 @@ import {
   type BackupSnapshot,
   type DiscardCounts,
 } from '../shared/backup';
-import { defaultAiSettings, findProvider, type AiSettings } from '../shared/enrichment';
+import {
+  defaultAiSettings,
+  findProvider,
+  type AiAnnotation,
+  type AiInsight,
+  type AiSettings,
+  type GoogleTranslation,
+} from '../shared/enrichment';
 import type { Entry, Occurrence, Status } from '../shared/model';
 import {
   defaultReviewSettings,
@@ -16,6 +23,8 @@ import {
   reviewGrades,
   reviewLogLimit,
   type CardState,
+  type Cloze,
+  type ReviewCard,
   type ReviewLogRecord,
   type ReviewSettings,
 } from '../shared/review';
@@ -106,27 +115,169 @@ function parseRequiredFields(value: Record<string, unknown>): RequiredEntryField
   return { id, text, note, tags, createdAt, updatedAt, status };
 }
 
+function parseReviewCard(value: unknown): ReviewCard | undefined {
+  if (!isRecord(value)) return undefined;
+  if (!isCardState(value.state)) return undefined;
+
+  const numeric = [
+    'due', 'stability', 'difficulty', 'elapsedDays',
+    'scheduledDays', 'learningSteps', 'reps', 'lapses',
+  ] as const;
+  if (numeric.some((field) => !isFiniteNumber(value[field]))) return undefined;
+  if (value.lastReview !== undefined && !isFiniteNumber(value.lastReview)) return undefined;
+
+  return {
+    state: value.state,
+    due: value.due as number,
+    stability: value.stability as number,
+    difficulty: value.difficulty as number,
+    elapsedDays: value.elapsedDays as number,
+    scheduledDays: value.scheduledDays as number,
+    learningSteps: value.learningSteps as number,
+    reps: value.reps as number,
+    lapses: value.lapses as number,
+    ...(value.lastReview === undefined ? {} : { lastReview: value.lastReview as number }),
+  };
+}
+
+function parseCloze(value: unknown): Cloze | undefined {
+  if (!isRecord(value)) return undefined;
+  const review = parseReviewCard(value.review);
+
+  if (
+    typeof value.id !== 'string' || value.id === ''
+    || !Number.isInteger(value.tokenStart) || !Number.isInteger(value.tokenEnd)
+    || (value.tokenStart as number) < 0
+    || (value.tokenStart as number) >= (value.tokenEnd as number)
+    || !isFiniteNumber(value.createdAt)
+    || !review
+  ) {
+    return undefined;
+  }
+
+  return {
+    id: value.id,
+    tokenStart: value.tokenStart as number,
+    tokenEnd: value.tokenEnd as number,
+    createdAt: value.createdAt,
+    review,
+  };
+}
+
+function parseGoogleTranslation(value: unknown): GoogleTranslation | undefined {
+  if (!isRecord(value)) return undefined;
+  const { text, detectedSourceLanguage, requestedAt } = value;
+
+  if (
+    typeof text !== 'string' || text === ''
+    || typeof detectedSourceLanguage !== 'string'
+    || !isFiniteNumber(requestedAt)
+  ) {
+    return undefined;
+  }
+
+  return { text, detectedSourceLanguage, requestedAt };
+}
+
+/** Absent rather than `''` when empty, matching how `ai.ts` writes it. */
+function parseInsight(value: unknown): AiInsight | undefined {
+  if (!isRecord(value)) return undefined;
+  const strings = ['meaning', 'partOfSpeech', 'usage', 'example', 'exampleTranslation'] as const;
+  if (strings.some((field) => typeof value[field] !== 'string')) return undefined;
+  if (value.ipa !== undefined && typeof value.ipa !== 'string') return undefined;
+
+  return {
+    meaning: value.meaning as string,
+    partOfSpeech: value.partOfSpeech as string,
+    usage: value.usage as string,
+    example: value.example as string,
+    exampleTranslation: value.exampleTranslation as string,
+    ...(value.ipa === undefined ? {} : { ipa: value.ipa as string }),
+  };
+}
+
+function parseAiAnnotation(value: unknown): AiAnnotation | undefined {
+  if (!isRecord(value)) return undefined;
+  const { translation, insight, rawText, provider, model, requestedAt } = value;
+
+  if (
+    typeof translation !== 'string'
+    || typeof rawText !== 'string'
+    || typeof provider !== 'string' || findProvider(provider) === undefined
+    || typeof model !== 'string'
+    || !isFiniteNumber(requestedAt)
+  ) {
+    return undefined;
+  }
+
+  // `insight: null` is valid and load-bearing: the reply was not JSON and
+  // `rawText` holds it. Rejecting it would discard the translation as well.
+  const parsedInsight = insight === null ? null : parseInsight(insight);
+  if (parsedInsight === undefined) return undefined;
+
+  return {
+    translation,
+    insight: parsedInsight,
+    rawText,
+    provider: findProvider(provider)!.id,
+    model,
+    requestedAt,
+  };
+}
+
+/** Present but malformed is a discard; absent is not. */
+function salvage<T>(
+  raw: unknown,
+  parse: (value: unknown) => T | undefined,
+  onDiscard: () => void,
+): T | undefined {
+  if (raw === undefined) return undefined;
+  const parsed = parse(raw);
+  if (parsed === undefined) onDiscard();
+  return parsed;
+}
+
 /**
- * Returns the entry with every optional annotation stripped. Task 4 replaces
- * this with a version that salvages the valid ones and counts the rest.
+ * Required fields reject the file; optional annotations are dropped from the
+ * single entry that carried one and counted. That asymmetry is the phase
+ * design's rule: a record missing its text is not an entry, while a corrupt
+ * translation is an entry that has simply lost an annotation.
  */
-function parseEntry(value: unknown, _discarded: DiscardCounts): Entry | undefined {
+function parseEntry(value: unknown, discarded: DiscardCounts): Entry | undefined {
   if (!isRecord(value)) return undefined;
   const required = parseRequiredFields(value);
   if (!required) return undefined;
+
+  const googleTranslation = salvage(
+    value.googleTranslation, parseGoogleTranslation,
+    () => { discarded.googleTranslation += 1; },
+  );
+  const aiAnnotation = salvage(
+    value.aiAnnotation, parseAiAnnotation,
+    () => { discarded.aiAnnotation += 1; },
+  );
+  const annotations = {
+    ...(googleTranslation === undefined ? {} : { googleTranslation }),
+    ...(aiAnnotation === undefined ? {} : { aiAnnotation }),
+  };
 
   if (value.kind === 'word') {
     if (!Array.isArray(value.occurrences)) return undefined;
     const occurrences = value.occurrences.map(parseOccurrence);
     if (occurrences.some((occurrence) => occurrence === undefined)) return undefined;
-    const normalized = typeof value.normalized === 'string' ? value.normalized : undefined;
-    if (normalized === undefined) return undefined;
+    if (typeof value.normalized !== 'string') return undefined;
+
+    const review = salvage(
+      value.review, parseReviewCard, () => { discarded.review += 1; },
+    );
 
     return {
       kind: 'word',
       ...required,
-      normalized,
+      normalized: value.normalized,
       occurrences: occurrences as Occurrence[],
+      ...(review === undefined ? {} : { review }),
+      ...annotations,
     };
   }
 
@@ -134,7 +285,22 @@ function parseEntry(value: unknown, _discarded: DiscardCounts): Entry | undefine
     const source = parseOccurrence(value.source);
     if (!source) return undefined;
 
-    return { kind: 'sentence', ...required, source };
+    let clozes: Cloze[] | undefined;
+    if (Array.isArray(value.clozes)) {
+      const parsed = value.clozes.map(parseCloze);
+      discarded.clozes += parsed.filter((cloze) => cloze === undefined).length;
+      clozes = parsed.filter((cloze): cloze is Cloze => cloze !== undefined);
+    } else if (value.clozes !== undefined) {
+      discarded.clozes += 1;
+    }
+
+    return {
+      kind: 'sentence',
+      ...required,
+      source,
+      ...(clozes === undefined ? {} : { clozes }),
+      ...annotations,
+    };
   }
 
   return undefined;
