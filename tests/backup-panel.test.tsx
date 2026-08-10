@@ -1,0 +1,186 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { fakeBrowser } from 'wxt/testing/fake-browser';
+import { BackupPanel } from '../entrypoints/dashboard/BackupPanel';
+import type { WordEntry } from '../src/shared/model';
+
+const word = (id: string): WordEntry => ({
+  kind: 'word',
+  id,
+  text: id,
+  normalized: id,
+  note: '',
+  tags: [],
+  occurrences: [],
+  createdAt: 1_700_000_000_000,
+  updatedAt: 1_700_000_000_000,
+  status: 'inbox',
+});
+
+const snapshot = (entries: WordEntry[]) => ({
+  entries,
+  reviewLog: [],
+  reviewSettings: { dailyNewLimit: 20 },
+  aiSettings: { provider: 'openai', model: 'gpt-5.6-luna' },
+  // The background stamps this, so the panel never calls Date.now().
+  exportedAt: 1_754_784_000_000,
+});
+
+let created: string[];
+
+beforeEach(() => {
+  fakeBrowser.reset();
+  created = [];
+  // jsdom implements neither object URLs nor navigation, so the download is
+  // observed through the anchor click rather than a real file write.
+  URL.createObjectURL = vi.fn(() => {
+    created.push('blob:url');
+    return 'blob:url';
+  });
+  URL.revokeObjectURL = vi.fn();
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+function fileInput(): HTMLInputElement {
+  const input = document.querySelector('input[type="file"]');
+  if (!input) throw new Error('no file input rendered');
+  return input as HTMLInputElement;
+}
+
+describe('BackupPanel', () => {
+  it('states that a backup excludes the key and the dictionary', () => {
+    chrome.runtime.sendMessage = vi.fn().mockResolvedValue(snapshot([]));
+    render(<BackupPanel />);
+
+    expect(screen.getByText(/does not include your API key/i)).toBeTruthy();
+    expect(screen.getByText(/or your imported dictionary/i)).toBeTruthy();
+  });
+
+  it('downloads a vault archive built from the snapshot', async () => {
+    chrome.runtime.sendMessage = vi.fn().mockResolvedValue(snapshot([word('a')]));
+    render(<BackupPanel />);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Export vault (.zip)' }));
+
+    expect(chrome.runtime.sendMessage).toHaveBeenCalledWith({ type: 'export-snapshot' });
+    expect(created).toHaveLength(1);
+    expect((await screen.findByRole('status')).textContent).toContain('1 entry');
+  });
+
+  it('downloads a backup document', async () => {
+    chrome.runtime.sendMessage = vi.fn().mockResolvedValue(snapshot([word('a'), word('b')]));
+    render(<BackupPanel />);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Download backup (.json)' }));
+
+    expect(created).toHaveLength(1);
+    expect((await screen.findByRole('status')).textContent).toContain('2 entries');
+  });
+
+  it('refuses to export an empty collection instead of writing an empty file', async () => {
+    chrome.runtime.sendMessage = vi.fn().mockResolvedValue(snapshot([]));
+    render(<BackupPanel />);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Export vault (.zip)' }));
+
+    expect((await screen.findByRole('alert')).textContent)
+      .toContain('Nothing to export yet.');
+    expect(created).toHaveLength(0);
+  });
+
+  // Replace-all destroys data, so the confirmation is a gate rather than a
+  // notice: the file input must not be usable until it is acknowledged.
+  it('keeps the restore input disabled until the warning is acknowledged', async () => {
+    chrome.runtime.sendMessage = vi.fn().mockResolvedValue(snapshot([word('a')]));
+    render(<BackupPanel />);
+
+    expect(fileInput().disabled).toBe(true);
+
+    await userEvent.click(screen.getByLabelText(/I understand/i));
+
+    expect(fileInput().disabled).toBe(false);
+  });
+
+  it('sends the chosen file text and reports what was restored', async () => {
+    // Restore sends exactly one runtime message (`restore-backup`), so this
+    // stubs every call the same way rather than assuming a preceding
+    // `export-snapshot` call that the panel never makes.
+    chrome.runtime.sendMessage = vi.fn().mockResolvedValue({
+      ok: true,
+      entries: 3,
+      discarded: {
+        review: 0, clozes: 0, googleTranslation: 0, aiAnnotation: 0,
+        reviewSettings: 0, aiSettings: 0, reviewLogTrimmed: 0,
+      },
+    });
+    render(<BackupPanel />);
+
+    await userEvent.click(screen.getByLabelText(/I understand/i));
+    await userEvent.upload(
+      fileInput(),
+      new File(['{"format":"lexiviet.backup"}'], 'backup.json', { type: 'application/json' }),
+    );
+
+    expect(chrome.runtime.sendMessage).toHaveBeenLastCalledWith({
+      type: 'restore-backup', text: '{"format":"lexiviet.backup"}',
+    });
+    expect((await screen.findByRole('status')).textContent).toContain('Restored 3 entries');
+  });
+
+  it('names what was discarded rather than reporting a clean restore', async () => {
+    chrome.runtime.sendMessage = vi.fn().mockResolvedValue({
+      ok: true,
+      entries: 3,
+      discarded: {
+        review: 2, clozes: 0, googleTranslation: 0, aiAnnotation: 1,
+        reviewSettings: 0, aiSettings: 0, reviewLogTrimmed: 0,
+      },
+    });
+    render(<BackupPanel />);
+
+    await userEvent.click(screen.getByLabelText(/I understand/i));
+    await userEvent.upload(
+      fileInput(),
+      new File(['{}'], 'backup.json', { type: 'application/json' }),
+    );
+
+    const status = (await screen.findByRole('status')).textContent ?? '';
+    expect(status).toContain('Restored 3 entries');
+    expect(status).toContain('2 review cards');
+    expect(status).toContain('1 AI annotation');
+  });
+
+  it.each([
+    ['INVALID_JSON', 'not valid JSON'],
+    ['UNSUPPORTED_DOCUMENT', 'not a LexiViet backup'],
+    ['INVALID_ENTRY', 'a damaged entry'],
+    ['DUPLICATE_ID', 'the same entry twice'],
+    ['STORAGE_QUOTA_EXCEEDED', 'Browser storage is full'],
+  ])('reports %s in plain words', async (code, expected) => {
+    chrome.runtime.sendMessage = vi.fn().mockResolvedValue({ ok: false, code });
+    render(<BackupPanel />);
+
+    await userEvent.click(screen.getByLabelText(/I understand/i));
+    await userEvent.upload(
+      fileInput(),
+      new File(['{}'], 'backup.json', { type: 'application/json' }),
+    );
+
+    expect((await screen.findByRole('alert')).textContent).toContain(expected);
+  });
+
+  it('reports a snapshot read failure without crashing', async () => {
+    chrome.runtime.sendMessage = vi.fn().mockRejectedValue(new Error('closed'));
+    render(<BackupPanel />);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Export vault (.zip)' }));
+
+    expect((await screen.findByRole('alert')).textContent)
+      .toContain('Could not read your collection.');
+  });
+});

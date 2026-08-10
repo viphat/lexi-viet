@@ -9,6 +9,7 @@ import {
   type AiWriteErrorCode,
   type AiSettingsView as AiSettingsSnapshot,
 } from '../../src/shared/enrichment';
+import { BackupPanel } from './BackupPanel';
 
 type Feedback = { kind: 'error' | 'success'; message: string };
 
@@ -203,6 +204,8 @@ export function SettingsView() {
           </p>
         )}
       </section>
+
+      <BackupPanel />
     </section>
   );
 }
