@@ -15,6 +15,7 @@ import {
   minDailyNewLimit,
   reviewGrades,
   reviewLogLimit,
+  type CardState,
   type ReviewLogRecord,
   type ReviewSettings,
 } from '../shared/review';
@@ -49,6 +50,12 @@ function isStringArray(value: unknown): value is string[] {
 
 function isStatus(value: unknown): value is Status {
   return value === 'inbox' || value === 'archived';
+}
+
+const cardStates: CardState[] = ['new', 'learning', 'review', 'relearning'];
+
+function isCardState(value: unknown): value is CardState {
+  return cardStates.includes(value as CardState);
 }
 
 function parseOccurrence(value: unknown): Occurrence | undefined {
@@ -142,7 +149,7 @@ function parseReviewLog(value: unknown, discarded: DiscardCounts): ReviewLogReco
       && (record.cardKind === 'word' || record.cardKind === 'cloze')
       && reviewGrades.includes(record.grade as ReviewLogRecord['grade'])
       && isFiniteNumber(record.reviewedAt)
-      && typeof record.previousState === 'string'
+      && isCardState(record.previousState)
       && isFiniteNumber(record.elapsedDays)
       && isFiniteNumber(record.scheduledDays)
       && (record.clozeId === undefined || typeof record.clozeId === 'string');

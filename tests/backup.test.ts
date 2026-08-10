@@ -137,6 +137,18 @@ describe('parseBackupDocument', () => {
     expect(result.document.reviewLog).toEqual([]);
   });
 
+  it('drops a review log record with an invalid previousState while keeping the rest', () => {
+    const valid = snapshot().reviewLog[0];
+    const invalid = { ...valid, entryId: 'w2', previousState: 'sideways' };
+    const result = parseBackupDocument(documentText({
+      reviewLog: [valid, invalid],
+    }));
+    if (!result.ok) throw new Error(`expected ok, got ${result.code}`);
+
+    expect(result.document.reviewLog).toEqual([valid]);
+    expect(result.document.reviewLog.some((record) => record.entryId === 'w2')).toBe(false);
+  });
+
   it('falls back to default review settings when they are malformed', () => {
     const result = parseBackupDocument(documentText({
       reviewSettings: { dailyNewLimit: 9_000 },
