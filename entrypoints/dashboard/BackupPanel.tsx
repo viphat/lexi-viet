@@ -12,7 +12,7 @@ import {
 } from '../../src/shared/backup';
 import { downloadBytes } from './download';
 
-const appVersion = '0.2.0';
+const appVersion = '0.3.0';
 
 type Feedback = { kind: 'success' | 'error'; message: string };
 

@@ -133,7 +133,7 @@ not a style preference.
 the generated manifest, so do not add a `version` to `wxt.config.ts` — two
 sources of truth eventually disagree, and the one users see is the manifest.
 
-The project is pre-1.0 on purpose, currently **0.2.0**. It sat at `1.0.0` for a
+The project is pre-1.0 on purpose, currently **0.3.0**. It sat at `1.0.0` for a
 while only because that is what WXT's scaffolding writes; that number claimed a
 stable release which had never shipped. Bump the minor for a completed phase or
 a user-visible feature set, the patch for fixes, and leave `1.0.0` for the first

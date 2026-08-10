@@ -14,7 +14,7 @@ network, and dictionary data and speech are always local.
 
 ## Version
 
-The current version is **0.2.0**. It lives in one place, `package.json`, and WXT
+The current version is **0.3.0**. It lives in one place, `package.json`, and WXT
 copies it into the generated manifest, so the extension you load always reports
 the same number.
 
@@ -22,7 +22,7 @@ LexiViet is deliberately pre-1.0. Phases 1–5 are built, phase 6 is not, and
 nothing has been published to the Chrome Web Store — the `1.0.0` the project
 carried before this correction was WXT's scaffolding default, not a release.
 `1.0.0` is reserved for the first build that ships the full phase set. Releases
-are tagged `v<version>`, so this one is `v0.2.0`.
+are tagged `v<version>`, so this one is `v0.3.0`.
 
 ## Prerequisites
 
