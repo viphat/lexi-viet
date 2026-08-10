@@ -8,6 +8,7 @@ import type {
   DictionaryStatus,
   ShardedDictionary,
 } from '../shared/dictionary';
+import type { BackupDocument, BackupSnapshot } from '../shared/backup';
 import type { DeleteEntryResult, Entry, PatchEntryInput } from '../shared/model';
 import {
   defaultReviewSettings,
@@ -583,4 +584,47 @@ export function saveAiKey(key: string): Promise<boolean> {
 
 export function clearAiKey(): Promise<void> {
   return enqueue(() => browser.storage.local.remove(aiCredentialKey));
+}
+
+/**
+ * Phase 5 backup read. Composed from four NAMED getters rather than by
+ * enumerating storage keys, which is the whole mechanism keeping `aiCredential`
+ * and the dictionary shards out of a backup: they are absent because nothing
+ * asked for them. A denylist would leak whatever credential a later phase adds.
+ */
+export async function readBackupSnapshot(): Promise<BackupSnapshot> {
+  const [entries, reviewLog, reviewSettings, aiSettings] = await Promise.all([
+    listEntries(),
+    listReviewLog(),
+    getReviewSettings(),
+    getAiSettings(),
+  ]);
+
+  // Stamped here rather than in the dashboard: this module already reads the
+  // clock, and the panel must not start.
+  return { entries, reviewLog, reviewSettings, aiSettings, exportedAt: Date.now() };
+}
+
+/**
+ * Replaces the learner's collection with a validated document. Returns the
+ * number of entries written.
+ *
+ * Every key goes down in ONE `setLocal` call so the write is atomic: split
+ * across two calls, a quota failure between them would leave entries replaced
+ * while the review log still described the collection that was there before.
+ * `aiCredential` and every `dictionaryShard:` key are deliberately untouched,
+ * so restoring a backup never disturbs a configured key or an imported
+ * dictionary.
+ */
+export function restoreBackup(document: BackupDocument): Promise<number> {
+  return enqueue(async () => {
+    await setLocal({
+      [entriesKey]: document.entries,
+      [reviewLogKey]: document.reviewLog.slice(-reviewLogLimit),
+      [reviewSettingsKey]: document.reviewSettings,
+      [aiSettingsKey]: document.aiSettings,
+    });
+
+    return document.entries.length;
+  });
 }
