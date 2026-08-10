@@ -33,12 +33,17 @@ beforeEach(() => {
   fakeBrowser.reset();
   created = [];
   // jsdom implements neither object URLs nor navigation, so the download is
-  // observed through the anchor click rather than a real file write.
+  // observed through the URL.createObjectURL call rather than a real file
+  // write. `click()` on a `blob:` anchor is stubbed too: jsdom cannot
+  // navigate to it and logs "Not implemented: navigation to another
+  // Document" for every attempt, which is just noise since the download is
+  // already proven by `created` above.
   URL.createObjectURL = vi.fn(() => {
     created.push('blob:url');
     return 'blob:url';
   });
   URL.revokeObjectURL = vi.fn();
+  HTMLAnchorElement.prototype.click = vi.fn();
 });
 
 afterEach(() => {
@@ -107,18 +112,22 @@ describe('BackupPanel', () => {
   it('ignores a second click on the export button while the first is in flight', async () => {
     // A snapshot read that never resolves keeps the button disabled long
     // enough to observe: the second click lands while `busy` is still true.
-    let resolveSnapshot!: (value: unknown) => void;
+    // Every call gets its own resolver, collected rather than overwritten,
+    // so a second (unwanted) call can still settle and reveal itself instead
+    // of hanging forever and being masked by the first call's result.
+    const resolvers: Array<(value: unknown) => void> = [];
     chrome.runtime.sendMessage = vi.fn(() => new Promise((resolve) => {
-      resolveSnapshot = resolve;
+      resolvers.push(resolve);
     }));
     render(<BackupPanel />);
 
     const button = screen.getByRole('button', { name: 'Export vault (.zip)' });
     await userEvent.click(button);
     await userEvent.click(button);
-    resolveSnapshot(snapshot([word('a')]));
+    resolvers.forEach((resolve) => resolve(snapshot([word('a')])));
     await screen.findByRole('status');
 
+    expect(chrome.runtime.sendMessage).toHaveBeenCalledTimes(1);
     expect(created).toHaveLength(1);
   });
 
