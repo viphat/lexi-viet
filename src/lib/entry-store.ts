@@ -8,7 +8,7 @@ import type {
   DictionaryStatus,
   ShardedDictionary,
 } from '../shared/dictionary';
-import type { Entry, PatchEntryInput } from '../shared/model';
+import type { DeleteEntryResult, Entry, PatchEntryInput } from '../shared/model';
 import {
   defaultReviewSettings,
   maxDailyNewLimit,
@@ -134,6 +134,23 @@ export function patchEntry(input: PatchEntryInput): Promise<Entry | null> {
     if (input.status !== undefined) entry.status = input.status;
     entry.updatedAt = Date.now();
     return entry;
+  });
+}
+
+/**
+ * Permanently removes one saved entry. The entry owns its word review card or
+ * sentence clozes, so removing the parent removes that nested state as well.
+ * Historical review-log records are deliberately retained as activity history.
+ */
+export function deleteEntry(entryId: string): Promise<DeleteEntryResult> {
+  return mutateEntriesConditionally<DeleteEntryResult>((entries) => {
+    const index = entries.findIndex(({ id }) => id === entryId);
+    if (index === -1) {
+      return { commit: false, result: { ok: false, code: 'ENTRY_NOT_FOUND' } };
+    }
+
+    entries.splice(index, 1);
+    return { commit: true, result: { ok: true } };
   });
 }
 

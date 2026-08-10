@@ -149,6 +149,9 @@ button:disabled { cursor: not-allowed; opacity: .65; }
 }
 .entry-list small { font-weight: 400; }
 .detail-heading { display: flex; justify-content: space-between; gap: 1rem; align-items: flex-start; }
+.detail-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.delete-entry { background: var(--danger); border-color: var(--danger); }
+.delete-entry:hover { background: #8f1913; border-color: #8f1913; }
 .detail-heading h2, .detail-heading p { margin: 0; }
 /* The heading is the captured entry, so it can be a full sentence. Cap the
    size and let it wrap rather than letting one long capture dominate. */

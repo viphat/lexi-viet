@@ -5,7 +5,12 @@ import type {
   DictionaryLookupRuntimeResult,
   DictionaryStatus,
 } from '../../src/shared/dictionary';
-import type { Entry, PatchEntryInput, PronunciationResult } from '../../src/shared/model';
+import type {
+  DeleteEntryResult,
+  Entry,
+  PatchEntryInput,
+  PronunciationResult,
+} from '../../src/shared/model';
 import { ClozeEditor } from './ClozeEditor';
 import { DictionaryPanel, LookupDetail, type DictionaryFeedback } from './DictionaryPanel';
 import { EnrichmentPanel } from './EnrichmentPanel';
@@ -48,6 +53,14 @@ function matchesEntry(entry: Entry, query: string): boolean {
 
 function tagsFromInput(value: string): string[] {
   return value.split(',').map((tag) => tag.trim()).filter(Boolean);
+}
+
+function isDeleteEntryResult(value: unknown): value is DeleteEntryResult {
+  if (typeof value !== 'object' || value === null || !('ok' in value)) return false;
+  if (value.ok === true) return true;
+  return value.ok === false
+    && 'code' in value
+    && value.code === 'ENTRY_NOT_FOUND';
 }
 
 /**
@@ -131,6 +144,7 @@ export function CollectionView() {
   const lookupGeneration = useRef(0);
   const [entryIpa, setEntryIpa] = useState<EntryIpa>(emptyIpa());
   const ipaGeneration = useRef(0);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const invalidateLookup = () => {
     lookupGeneration.current += 1;
@@ -203,6 +217,44 @@ export function CollectionView() {
       }
     } catch {
       setError('Could not save this entry.');
+    }
+  };
+
+  const deleteSelected = async () => {
+    if (!selected || deletingId !== null) return;
+
+    const entryId = selected.id;
+    if (!window.confirm(`Permanently delete "${selected.text}"? This cannot be undone.`)) return;
+
+    // `filteredEntries` is the learner's visible reading order. Prefer the row
+    // after the deleted one, then the one before it, so the detail pane does
+    // not jump to an unrelated entry. A selected detail can remain open while
+    // a filter hides its row; in that case, select the first visible result.
+    const selectedIndex = filteredEntries.findIndex((entry) => entry.id === entryId);
+    const replacementId = selectedIndex === -1
+      ? (filteredEntries[0]?.id ?? null)
+      : (filteredEntries[selectedIndex + 1]?.id ?? filteredEntries[selectedIndex - 1]?.id ?? null);
+
+    setDeletingId(entryId);
+    setError('');
+    try {
+      const result = await browser.runtime.sendMessage({
+        type: 'delete-entry', entryId,
+      });
+      if (!isDeleteEntryResult(result)) throw new Error('Invalid delete response');
+      if (!result.ok) {
+        setError('Could not delete this entry.');
+        return;
+      }
+
+      invalidateLookup();
+      setDictionaryFeedback(null);
+      setEntries((current) => current.filter((entry) => entry.id !== entryId));
+      setSelectedId((current) => current === entryId ? replacementId : current);
+    } catch {
+      setError('Could not delete this entry.');
+    } finally {
+      setDeletingId((current) => current === entryId ? null : current);
     }
   };
 
@@ -356,12 +408,22 @@ export function CollectionView() {
                     )}
                   />
                 </div>
-                <button
-                  type="button"
-                  onClick={() => void patch({ id: selected.id, status: selected.status === 'inbox' ? 'archived' : 'inbox' })}
-                >
-                  {selected.status === 'inbox' ? 'Archive' : 'Restore'}
-                </button>
+                <div className="detail-actions">
+                  <button
+                    type="button"
+                    onClick={() => void patch({ id: selected.id, status: selected.status === 'inbox' ? 'archived' : 'inbox' })}
+                  >
+                    {selected.status === 'inbox' ? 'Archive' : 'Restore'}
+                  </button>
+                  <button
+                    className="delete-entry"
+                    disabled={deletingId === selected.id}
+                    type="button"
+                    onClick={() => void deleteSelected()}
+                  >
+                    Delete
+                  </button>
+                </div>
               </div>
               <section className="entry-section" aria-labelledby="source-heading">
                 <h3 className="entry-section__heading" id="source-heading">Source</h3>

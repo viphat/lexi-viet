@@ -7,6 +7,7 @@ import {
   addCloze,
   clearAiKey,
   clearEnrichment,
+  deleteEntry,
   ensureDefaultDictionary,
   getAiKey,
   getAiSettings,
@@ -223,6 +224,8 @@ export async function handleRequest(
       return listEntries();
     case 'patch-entry':
       return patchEntry(request.input);
+    case 'delete-entry':
+      return deleteEntry(request.entryId);
     case 'open-dashboard':
       return browser.tabs.create({ url: browser.runtime.getURL('/dashboard.html') });
     case 'dictionary-status':

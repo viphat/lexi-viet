@@ -225,6 +225,79 @@ describe('DashboardApp', () => {
     });
   });
 
+  it('cancels permanent deletion without sending a request', async () => {
+    const sendMessage = installBasicRuntime();
+    vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const user = userEvent.setup();
+    render(<DashboardApp />);
+
+    await results().findByText('running account');
+    await user.click(screen.getByRole('button', { name: 'Delete' }));
+
+    expect(window.confirm).toHaveBeenCalledWith(
+      'Permanently delete "running account"? This cannot be undone.',
+    );
+    expect(sendMessage).not.toHaveBeenCalledWith({ type: 'delete-entry', entryId: 'w1' });
+    expect(results().getByText('running account')).toBeTruthy();
+  });
+
+  it('removes a confirmed entry and selects the following visible entry', async () => {
+    const sendMessage = installBasicRuntime({
+      entries: [wordEntry, secondWordEntry],
+      extra: (request) => request.type === 'delete-entry' ? { ok: true } : undefined,
+    });
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const user = userEvent.setup();
+    render(<DashboardApp />);
+
+    await results().findByText('running account');
+    await user.click(screen.getByRole('button', { name: 'Delete' }));
+
+    expect(sendMessage).toHaveBeenCalledWith({ type: 'delete-entry', entryId: 'w1' });
+    await waitFor(() => expect(results().queryByText('running account')).toBeNull());
+    expect(results().getByRole('button', { name: /second word/ }).getAttribute('aria-current'))
+      .toBe('true');
+    expect(screen.getByRole('heading', { name: 'second word' })).toBeTruthy();
+  });
+
+  it('selects a visible result when deleting an entry hidden by the active filter', async () => {
+    const sendMessage = installBasicRuntime({
+      entries: [{ ...wordEntry }, { ...secondWordEntry, status: 'archived' as const }],
+      extra: (request) => request.type === 'delete-entry' ? { ok: true } : undefined,
+    });
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const user = userEvent.setup();
+    render(<DashboardApp />);
+
+    await results().findByText('running account');
+    await openPanel(user, /^Filters/);
+    await user.selectOptions(screen.getByLabelText('Status'), 'archived');
+    expect(results().getByText('second word')).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Delete' }));
+
+    expect(sendMessage).toHaveBeenCalledWith({ type: 'delete-entry', entryId: 'w1' });
+    await waitFor(() => expect(results().getByRole('button', { name: /second word/ })
+      .getAttribute('aria-current')).toBe('true'));
+  });
+
+  it('keeps the entry and reports a delete failure when it is already missing', async () => {
+    installBasicRuntime({
+      extra: (request) => request.type === 'delete-entry'
+        ? { ok: false, code: 'ENTRY_NOT_FOUND' }
+        : undefined,
+    });
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const user = userEvent.setup();
+    render(<DashboardApp />);
+
+    await results().findByText('running account');
+    await user.click(screen.getByRole('button', { name: 'Delete' }));
+
+    expect((await screen.findByRole('alert')).textContent).toContain('Could not delete this entry.');
+    expect(results().getByText('running account')).toBeTruthy();
+  });
+
   it('sends selected JSON text to the background and displays imported attribution', async () => {
     const sendMessage = installBasicRuntime({
       extra: (request) => request.type === 'import-dictionary'

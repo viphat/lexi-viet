@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import {
   addCloze,
+  deleteEntry,
   ensureDefaultDictionary,
   getDictionaryStatus,
   getReviewSettings,
@@ -66,6 +67,24 @@ describe('entry store', () => {
     ]);
 
     expect((await listEntries()).map((entry) => entry.id)).toEqual(['a', 'b']);
+  });
+
+  it('permanently removes only the requested entry', async () => {
+    await mutateEntries((entries) => entries.push(word('keep'), word('delete')));
+
+    await expect(deleteEntry('delete')).resolves.toEqual({ ok: true });
+    expect((await listEntries()).map((entry) => entry.id)).toEqual(['keep']);
+  });
+
+  it('does not write storage when the entry to delete is missing', async () => {
+    await mutateEntries((entries) => entries.push(word('keep')));
+    const set = vi.spyOn(chrome.storage.local, 'set');
+
+    await expect(deleteEntry('missing'))
+      .resolves.toEqual({ ok: false, code: 'ENTRY_NOT_FOUND' });
+    expect(set).not.toHaveBeenCalled();
+    expect((await listEntries()).map((entry) => entry.id)).toEqual(['keep']);
+    set.mockRestore();
   });
 
   it('stores an imported dictionary and exposes its active status', async () => {

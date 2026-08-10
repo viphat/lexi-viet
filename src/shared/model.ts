@@ -74,10 +74,15 @@ export type PatchEntryInput = {
   status?: Status;
 };
 
+export type DeleteEntryResult =
+  | { ok: true }
+  | { ok: false; code: 'ENTRY_NOT_FOUND' };
+
 export type LexiVietRequest =
   | { type: 'capture-active'; kind: CaptureKind }
   | { type: 'list-entries' }
   | { type: 'patch-entry'; input: PatchEntryInput }
+  | { type: 'delete-entry'; entryId: string }
   | { type: 'open-dashboard' }
   | DictionaryRuntimeRequest
   | { type: 'play-pronunciation'; entryId: string }

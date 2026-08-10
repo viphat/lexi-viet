@@ -59,6 +59,14 @@ beforeEach(() => {
 });
 
 describe('handleRequest', () => {
+  it('permanently deletes a saved entry through the typed request', async () => {
+    await mutateEntries((entries) => entries.push(savedWord('word-1', 'account')));
+
+    await expect(handleRequest({ type: 'delete-entry', entryId: 'word-1' }))
+      .resolves.toEqual({ ok: true });
+    expect(await listEntries()).toEqual([]);
+  });
+
   it('rejects active capture without a tab id', async () => {
     await expect(handleRequest({ type: 'capture-active', kind: 'word' }))
       .resolves.toEqual({ ok: false, code: 'UNSUPPORTED_PAGE' });
