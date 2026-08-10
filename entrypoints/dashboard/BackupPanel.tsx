@@ -1,7 +1,7 @@
 import { useState, type ChangeEvent } from 'react';
 import { browser } from 'wxt/browser';
 import { buildBackupDocument } from '../../src/lib/backup';
-import { buildVaultNotes } from '../../src/lib/vault-export';
+import { buildVaultNotes, formatDate } from '../../src/lib/vault-export';
 import { buildZip } from '../../src/lib/zip';
 import {
   totalDiscarded,
@@ -54,17 +54,10 @@ function discardSummary(discarded: DiscardCounts): string {
     discarded.reviewSettings > 0 && 'your review settings',
     discarded.aiSettings > 0 && 'your AI provider settings',
     discarded.reviewLogTrimmed > 0
-      && `${discarded.reviewLogTrimmed} older review log records`,
+      && plural(discarded.reviewLogTrimmed, 'older review log record'),
   ].filter((part): part is string => typeof part === 'string');
 
   return parts.join(', ');
-}
-
-function stamp(exportedAt: number): string {
-  const at = new Date(exportedAt);
-  const month = String(at.getMonth() + 1).padStart(2, '0');
-  const day = String(at.getDate()).padStart(2, '0');
-  return `${at.getFullYear()}-${month}-${day}`;
 }
 
 export function BackupPanel() {
@@ -85,47 +78,60 @@ export function BackupPanel() {
 
   const exportVault = async () => {
     setFeedback(null);
-    const snapshot = await readSnapshot();
-    if (!snapshot) return;
-    if (snapshot.entries.length === 0) {
-      setFeedback({ kind: 'error', message: 'Nothing to export yet.' });
-      return;
-    }
+    setBusy(true);
+    try {
+      const snapshot = await readSnapshot();
+      if (!snapshot) return;
+      if (snapshot.entries.length === 0) {
+        setFeedback({ kind: 'error', message: 'Nothing to export yet.' });
+        return;
+      }
 
-    const archive = buildZip(buildVaultNotes(snapshot.entries, snapshot.exportedAt));
-    if (!archive.ok) {
+      const archive = buildZip(buildVaultNotes(snapshot.entries, snapshot.exportedAt));
+      if (!archive.ok) {
+        setFeedback({
+          kind: 'error',
+          message: 'Your collection is too large for one archive.',
+        });
+        return;
+      }
+
+      downloadBytes(
+        `lexiviet-vault-${formatDate(snapshot.exportedAt)}.zip`, archive.bytes, 'application/zip',
+      );
       setFeedback({
-        kind: 'error',
-        message: 'Your collection is too large for one archive.',
+        kind: 'success',
+        message: `Exported ${entryCount(snapshot.entries.length)}.`,
       });
-      return;
+    } finally {
+      setBusy(false);
     }
-
-    downloadBytes(
-      `lexiviet-vault-${stamp(snapshot.exportedAt)}.zip`, archive.bytes, 'application/zip',
-    );
-    setFeedback({ kind: 'success', message: `Exported ${entryCount(snapshot.entries.length)}.` });
   };
 
   const exportBackup = async () => {
     setFeedback(null);
-    const snapshot = await readSnapshot();
-    if (!snapshot) return;
-    if (snapshot.entries.length === 0) {
-      setFeedback({ kind: 'error', message: 'Nothing to export yet.' });
-      return;
+    setBusy(true);
+    try {
+      const snapshot = await readSnapshot();
+      if (!snapshot) return;
+      if (snapshot.entries.length === 0) {
+        setFeedback({ kind: 'error', message: 'Nothing to export yet.' });
+        return;
+      }
+
+      const document = buildBackupDocument(snapshot, appVersion);
+      const bytes = new TextEncoder().encode(JSON.stringify(document));
+
+      downloadBytes(
+        `lexiviet-backup-${formatDate(snapshot.exportedAt)}.json`, bytes, 'application/json',
+      );
+      setFeedback({
+        kind: 'success',
+        message: `Saved a backup of ${entryCount(snapshot.entries.length)}.`,
+      });
+    } finally {
+      setBusy(false);
     }
-
-    const document = buildBackupDocument(snapshot, appVersion);
-    const bytes = new TextEncoder().encode(JSON.stringify(document));
-
-    downloadBytes(
-      `lexiviet-backup-${stamp(snapshot.exportedAt)}.json`, bytes, 'application/json',
-    );
-    setFeedback({
-      kind: 'success',
-      message: `Saved a backup of ${entryCount(snapshot.entries.length)}.`,
-    });
   };
 
   const restore = async (event: ChangeEvent<HTMLInputElement>) => {

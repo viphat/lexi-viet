@@ -40,7 +40,7 @@ function tagValue(tag: string): string {
   return quoteYaml(tag.replace(/^#+/, '').trim().replace(/\s+/g, '-'));
 }
 
-function formatDate(epochMs: number): string {
+export function formatDate(epochMs: number): string {
   const at = new Date(epochMs);
   const month = String(at.getMonth() + 1).padStart(2, '0');
   const day = String(at.getDate()).padStart(2, '0');

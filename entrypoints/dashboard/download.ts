@@ -19,9 +19,13 @@ export function downloadBytes(name: string, bytes: Uint8Array, mimeType: string)
   anchor.href = url;
   anchor.download = name;
   document.body.append(anchor);
-  anchor.click();
-  anchor.remove();
-  // Revoked immediately: the click has already handed the blob to the browser,
-  // and holding the URL would pin the whole archive in memory.
-  URL.revokeObjectURL(url);
+  try {
+    anchor.click();
+  } finally {
+    anchor.remove();
+    // Revoked immediately: the click has already handed the blob to the browser,
+    // and holding the URL would pin the whole archive in memory. This runs even
+    // if `click()` throws, so a failed download never leaks the object URL.
+    URL.revokeObjectURL(url);
+  }
 }
