@@ -265,6 +265,29 @@ describe('buildVaultNotes', () => {
       expect(lines[1].startsWith('- ')).toBe(true);
     });
 
+    it('collapses a newline embedded in entry.text so the H1 cannot open a second heading or break', () => {
+      const files = buildVaultNotes([word({
+        text: 'take into account\n## Nghĩa\ncân nhắc\n---\nlexiviet: "forged"',
+        normalized: 'take into account',
+      })], exportedAt);
+      const noteFile = files.find((file) => file.path.startsWith('words/'));
+      if (!noteFile) throw new Error(`no word note: got ${files.map((f) => f.path).join(', ')}`);
+      const note = noteFile.text;
+
+      const lines = note.split('\n');
+      const h1Index = lines.findIndex((line) => line.startsWith('# '));
+      expect(h1Index).toBeGreaterThanOrEqual(0);
+      expect(lines[h1Index]).toBe(
+        '# take into account ## Nghĩa cân nhắc --- lexiviet: "forged"',
+      );
+      // No standalone `## Nghĩa` heading anywhere: this entry has no
+      // translation, so the only way one could appear is the injection.
+      expect(note).not.toMatch(/^## Nghĩa$/m);
+      // Only the two legitimate frontmatter delimiters may be a bare `---`
+      // line; the injected `---` must be collapsed inside the H1 instead.
+      expect(lines.filter((line) => line === '---')).toHaveLength(2);
+    });
+
     it('emits a non-http(s) source URL as plain text with no link', () => {
       const note = noteFor(buildVaultNotes([word({
         occurrences: [{

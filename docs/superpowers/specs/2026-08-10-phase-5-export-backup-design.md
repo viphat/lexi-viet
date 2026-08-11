@@ -325,9 +325,12 @@ target that executes or renders instead of just displaying as text.
 
 Three narrow controls address this, all in `src/lib/vault-export.ts`:
 
-- **Bullet values are collapsed to one line.** A newline inside a `- ` bullet
-  (in an occurrence's label or its surrounding-text snippet) is whitespace, not
-  a boundary Markdown should ever read as structural.
+- **Bullet values, and the note's H1, are collapsed to one line.** A newline
+  inside a `- ` bullet (in an occurrence's label or its surrounding-text
+  snippet), or inside `entry.text` as it is rendered into the `# ` heading, is
+  whitespace, not a boundary Markdown should ever read as structural. An ATX
+  heading is a single-line construct, so this is the same fix applied at both
+  sites, via the same `singleLine` helper.
 - **A line-leading `#` and a line consisting only of `---` are escaped** in
   multi-line body values — the note, the AI meaning, and each insight bullet —
   via one small helper (`escapeBodyMarkdown`) used at every site. This is

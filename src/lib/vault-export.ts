@@ -41,9 +41,10 @@ function sanitizeTag(tag: string): string {
 }
 
 /**
- * A bullet is a one-line construct. Collapsing whitespace turns an embedded
- * newline into a space instead of letting it start a new — potentially
- * structural — line beneath the bullet.
+ * A bullet and an ATX heading (`# ...`) are both one-line constructs.
+ * Collapsing whitespace turns an embedded newline into a space instead of
+ * letting it start a new — potentially structural — line beneath the bullet
+ * or heading.
  */
 function singleLine(value: string): string {
   return value.replace(/\s+/g, ' ').trim();
@@ -182,7 +183,7 @@ function noteBody(entry: Entry): string {
 
   return [
     frontmatter(entry),
-    `# ${entry.text}`,
+    `# ${singleLine(entry.text)}`,
     ...section('Nghĩa', bullets === '' ? meaning : `${meaning}\n\n${bullets}`.trim()),
     ...section('Phiên âm', entry.aiAnnotation?.insight?.ipa ?? ''),
     ...(entry.kind === 'sentence' ? section('Chỗ trống', clozeBullets(entry)) : []),
