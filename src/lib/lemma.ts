@@ -39,6 +39,18 @@ function fromYStem(stem: string): string {
 }
 
 /**
+ * English normally doubles a final consonant after a single vowel before
+ * adding a suffix (`stop` -> `stopped`). So an UNDOUBLED consonant-vowel-consonant
+ * stem is far more often a verb that dropped its trailing `e` before `-ing`/`-ed`
+ * (`note` -> `noted`, `ride` -> `riding`) than a verb whose final consonant
+ * simply failed to double. The `wxy` exclusion is deliberate: English does not
+ * double those, so `fixed`, `showed`, and `played` must not take this path.
+ */
+function prefersDroppedE(stem: string): boolean {
+  return /[^aeiou][aeiou][^aeiouwxy]$/.test(stem);
+}
+
+/**
  * `dedup` is the single answer, `extra` the second reading where one exists.
  * Both empty means no plural rule applies.
  *
@@ -52,7 +64,15 @@ function pluralForms(word: string): { dedup?: string; extra?: string } {
   if (invariantWords.has(word)) return {};
   if (invariantSuffixes.some((suffix) => word.endsWith(suffix))) return {};
 
-  if (word.endsWith('ies')) return { dedup: fromYStem(word.slice(0, -3)) };
+  if (word.endsWith('ies')) {
+    const stem = word.slice(0, -3);
+    const dedup = fromYStem(stem);
+    // `-ies` has two legitimate sources: consonant+y -> ies (`city` -> `cities`)
+    // and `-ie` + s (`movie` -> `movies`). A stem of 2+ characters offers both
+    // readings so the dictionary probe can recover either; a 1-character stem
+    // only ever comes from `-ie` + s (`tie` -> `ties`; `ty` is not a word).
+    return stem.length >= 2 ? { dedup, extra: `${stem}ie` } : { dedup };
+  }
   if (/(?:xes|ches|shes|sses|zzes)$/.test(word)) return { dedup: word.slice(0, -2) };
   if (/(?:ses|zes)$/.test(word)) return { dedup: word.slice(0, -1), extra: word.slice(0, -2) };
   return { dedup: word.slice(0, -1) };
@@ -94,15 +114,25 @@ export function lemmaCandidates(text: string): string[] {
     candidates.push(dedup, extra);
   } else if (word.endsWith('ing')) {
     const stem = word.slice(0, -3);
-    if (stem.length >= minimumFormLength) candidates.push(stem, undouble(stem), `${stem}e`);
+    if (stem.length >= minimumFormLength) {
+      candidates.push(...(prefersDroppedE(stem)
+        ? [`${stem}e`, stem]
+        : [stem, undouble(stem), `${stem}e`]));
+    }
   } else if (word.endsWith('ied')) {
     candidates.push(fromYStem(word.slice(0, -3)));
   } else if (word.endsWith('ed')) {
     const stem = word.slice(0, -2);
-    if (stem.length >= minimumFormLength) candidates.push(stem, undouble(stem));
     // Dropped-e verbs derive from the word, not the stem: `used` -> `use` has a
-    // two-character stem the guard above would discard.
-    candidates.push(word.slice(0, -1));
+    // two-character stem the guard below would discard.
+    const droppedE = word.slice(0, -1);
+    if (stem.length < minimumFormLength) {
+      candidates.push(droppedE);
+    } else if (prefersDroppedE(stem)) {
+      candidates.push(droppedE, stem);
+    } else {
+      candidates.push(stem, undouble(stem), droppedE);
+    }
   }
 
   return [...new Set(candidates.filter((candidate): candidate is string =>

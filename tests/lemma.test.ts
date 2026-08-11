@@ -43,9 +43,13 @@ describe('dedupLemma', () => {
   });
 
   it('is idempotent', () => {
-    for (const word of ['clozes', 'cities', 'running', 'bus', 'take into account']) {
+    for (const word of ['clozes', 'cities', 'running', 'bus', 'take into account', 'glasses', 'kisses']) {
       expect(dedupLemma(dedupLemma(word))).toBe(dedupLemma(word));
     }
+  });
+
+  it('is inert on a plural whose extra reading is now offered', () => {
+    expect(dedupLemma('movies')).toBe('movy');
   });
 });
 
@@ -55,10 +59,28 @@ describe('lemmaCandidates', () => {
     expect(lemmaCandidates('buses')).toEqual(['buse', 'bus']);
   });
 
+  it('offers both readings of -ies', () => {
+    expect(lemmaCandidates('movies')).toEqual(['movy', 'movie']);
+    expect(lemmaCandidates('cookies')).toEqual(['cooky', 'cookie']);
+    expect(lemmaCandidates('cities')).toEqual(['city', 'citie']);
+    expect(lemmaCandidates('ties')).toEqual(['tie']);
+  });
+
   it('offers the doubled and undoubled readings of -ing, stem first', () => {
     expect(lemmaCandidates('willing')).toEqual(['will', 'wil', 'wille']);
     expect(lemmaCandidates('running')).toEqual(['runn', 'run', 'runne']);
-    expect(lemmaCandidates('making')).toEqual(['mak', 'make']);
+    expect(lemmaCandidates('making')).toEqual(['make', 'mak']);
+  });
+
+  it('prefers the dropped-e reading on an undoubled CVC stem', () => {
+    expect(lemmaCandidates('noted')).toEqual(['note', 'not']);
+    expect(lemmaCandidates('riding')).toEqual(['ride', 'rid']);
+    expect(lemmaCandidates('hoping')).toEqual(['hope', 'hop']);
+  });
+
+  it('does not prefer dropped-e when the stem ends in w, x, or y', () => {
+    expect(lemmaCandidates('fixed')).toEqual(['fix', 'fixe']);
+    expect(lemmaCandidates('played')).toEqual(['play', 'playe']);
   });
 
   it('handles -ed, including the dropped-e and -ied forms', () => {
