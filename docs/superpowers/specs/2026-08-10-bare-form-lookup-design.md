@@ -31,6 +31,9 @@ after both existing paths miss.
   round, so a hit on the fast path costs nothing new.
 - Replace the stored `WordEntry.normalized` dedup key with a key derived from
   `entry.text` at capture time, so `cloze` and `clozes` fold into one entry.
+- Stop `backup.ts` requiring and emitting `normalized`, so backups written
+  before and after the change both restore. A single unparseable entry rejects
+  the whole document, so this is not optional.
 
 ## Non-goals
 
@@ -84,12 +87,21 @@ fires and the candidate list is bounded at three without an artificial cap.
 
 | Ending | `dedupLemma` | `lemmaCandidates` |
 | --- | --- | --- |
-| `-ies` | stem ≥ 2 chars → `+y` (`cities`→`city`); stem = 1 char → `+ie` (`ties`→`tie`) | same |
+| `-ies` | stem ≥ 2 chars → `+y` (`cities`→`city`); stem = 1 char → `+ie` (`ties`→`tie`) | stem ≥ 2 chars → both `+y` and `+ie` (`cities`→`['city','citie']`, `movies`→`['movy','movie']`); stem = 1 char → `+ie` only (`ties`→`['tie']`) |
 | `-xes`, `-ches`, `-shes`, `-sses`, `-zzes` | strip `es` (`boxes`→`box`, `glasses`→`glass`) | same |
 | `-ses`, `-zes` (single `s`/`z`) | strip `s`, keeping the `e` (`clozes`→`cloze`) | also the strip-`es` form (`cloz`) |
+| `-ves` | *declines* | `+f`, then `+fe`, then strip `s` (`leaves`→`['leaf','leafe','leave']`, `knives`→`['knif','knife','knive']`) |
 | `-s` | strip `s` | same |
-| `-ing` | *declines* | `[stem, undouble(stem), stem+"e"]`, stem ≥ 3 |
-| `-ed` | *declines* | `-ied`→`+y`; else `[stem, undouble(stem), stem+"e"]`, stem ≥ 3 |
+| `-ing` | *declines* | stem ≥ 3; `[stem+"e", stem]` when the stem is an undoubled CVC (`hoping`→`['hope','hop']`), else `[stem, undouble(stem), stem+"e"]` |
+| `-ed` | *declines* | `-ied`→`+y`; else stem ≥ 3; `[stem+"e", stem]` when the stem is an undoubled CVC (`noted`→`['note','not']`), else `[stem, undouble(stem), stem+"e"]` |
+
+`-ies` has two legitimate sources — consonant + `y` → `ies` (`city`→`cities`)
+and `-ie` + `s` (`movie`→`movies`) — the same shape of ambiguity the
+`-ses`/`-zes` row already handles by offering both readings. `dedupLemma` still
+picks one, because dedup has no dictionary to arbitrate; `lemmaCandidates`
+offers both whenever a second reading exists, so `movies`, `cookies`, and
+`cities` all carry their unabbreviated form as a candidate, where before only
+the `+y` reading was ever offered and `movie` could never be found.
 
 `-ing` and `-ed` decline for dedup because consonant doubling has no
 single right answer without a dictionary:
@@ -99,8 +111,21 @@ running -> strip "ing" -> "runn" -> undouble -> "run"   correct
 willing -> strip "ing" -> "will" -> undouble -> "wil"   wrong
 ```
 
-Candidate order is `[stem, undouble(stem), stem+"e"]` and the first headword hit
-wins, which resolves both: `willing` hits on `will` at position 1, `running`
+For `lemmaCandidates`, the order is not fixed at `[stem, undouble(stem),
+stem+"e"]`; it depends on the shape of the stem. English normally doubles a
+final single consonant after a single vowel before adding a suffix
+(`stop`→`stopped`), so an **undoubled** consonant-vowel-consonant stem
+(`hop`, `not`, `rid`, `mak`) is far more often a verb that dropped a trailing
+`e` (`hope`→`hoping`, `note`→`noted`, `ride`→`riding`, `make`→`making`) than
+one whose final consonant simply failed to double. For those stems the order
+swaps to `[stem+"e", stem]`, dropped-e reading first. `w`, `x`, and `y` are
+excluded from this check because English never doubles them, so `fixed`,
+`showed`, and `played` still lead with the bare stem (`fix`, `show`, `play`),
+not an invented `fixe`/`showe`/`playe`.
+
+Everywhere else — a doubled or multi-consonant stem — the order stays `[stem,
+undouble(stem), stem+"e"]` and the first headword hit wins, which resolves
+both of the cases above: `willing` hits on `will` at position 1, `running`
 misses `runn` and hits `run` at position 2.
 
 **The `-ses`/`-zes` row is a deliberate coin flip.** `houses`→`house` and
@@ -111,6 +136,22 @@ distinct words colliding on a real key — `bases`→`base` when the learner mea
 `basis`. That is narrow, and it is what makes the observed `clozes` case fold
 correctly. Lookup is unaffected either way, since it receives both variants and
 `bus` is the one that is a headword.
+
+**`-ves` declines for dedup, for the same reason `-ing` and `-ed` do: no
+single right answer.** `leaves` could fold to the noun `leaf` or the verb
+`leave`, and nothing here can tell which the learner meant, so `dedupLemma`
+returns the surface form unchanged rather than guess. For `lemmaCandidates`
+the order is `[stem+"f", stem+"fe", strip-"s"]` — the irregular readings
+before the regular one — which is the opposite bias from the `-ing`/`-ed`
+CVC heuristic above but for a parallel reason: this probe only ever runs
+after the dictionary's own inflection table has already missed, and an
+irregular `-f`/`-fe` alternation (`leaf`/`leaves`, `knife`/`knives`) is far
+more likely to be missing from a thin harvested `forms` list than a regular
+verb's plain `-s` form is (`move`/`moves`). The ordering is nonetheless
+forced, not free: it is not merely a bet on a non-word candidate that
+matches nothing when it's wrong. See "Recorded decisions and limits" below
+for the real collision class this ordering costs, and why the ordering
+stays anyway.
 
 ### Lookup
 
@@ -206,9 +247,9 @@ TDD per the contributor rules. `tsconfig.json` excludes `tests`, so removing
 `normalized` will not be flagged by the compiler in fixtures — every `WordEntry`
 fixture is updated by hand.
 
-- **`lemma.ts`** — each rule family; each guard; the stop-list; that `-ing` and
-  `-ed` decline in `dedupLemma` but produce candidates; and idempotence, that
-  `dedupLemma(dedupLemma(x)) === dedupLemma(x)`.
+- **`lemma.ts`** — each rule family; each guard; the stop-list; that `-ing`,
+  `-ed`, and `-ves` decline in `dedupLemma` but produce candidates; and
+  idempotence, that `dedupLemma(dedupLemma(x)) === dedupLemma(x)`.
 - **`dictionary.ts`** — a derived hit returns `'base-form'` with the right
   headword; a derived miss returns `'none'` rather than a fabricated headword;
   `willing` resolves to `will` and `running` to `run` from the same candidate
@@ -227,13 +268,67 @@ fixture is updated by hand.
   `butter`→`butt`. Meanwhile genuine comparatives occur on high-frequency
   adjectives, exactly where Kaikki's `forms` is already rich. High false-positive
   rate, low marginal coverage.
-- **`hoping` resolves to `hop`, not `hope`.** Both are headwords, so validating
-  against the dictionary cannot separate them, and candidate order decides. This
-  class of collision is accepted rather than solved; solving it needs
-  frequency data or part-of-speech context, neither of which the index carries.
+- **The CVC heuristic resolves the dropped-e-vs-bare-stem class, but it is a
+  heuristic, not knowledge.** `hoping` now resolves to `hope`, `noted` to
+  `note`, and `riding` to `ride`: an undoubled consonant-vowel-consonant stem
+  (`hop`, `not`, `rid`) is ordered ahead of the bare stem because English
+  doubles a final single consonant after a single vowel by default, so an
+  undoubled CVC form is normally evidence of a dropped `e`, not a failed
+  doubling. That is a probability, not a certainty. Dictionary validation only
+  eliminates a candidate that is not a headword at all; it cannot choose
+  between two real ones. A stem where the bare reading is actually correct,
+  but both the stem and its `e`-suffixed spelling happen to be real headwords,
+  would still be misordered. No such case is currently known among common
+  English verbs — single-syllable CVC verbs are structurally protected,
+  because English doubles them when the bare stem is what's intended — but the
+  heuristic narrows this class of collision, it does not prove it empty.
+- **The `-ves` candidate order has a real collision class, not just an inert
+  one.** `saves`, `caves`, `serves`, `proves`, `believes`, `relieves`,
+  `grieves`, and `waives` all have a `stem+"f"` or `stem+"fe"` reading that is
+  itself a real headword — `safe`, `cafe`, `serf`, `prof`, `belief`, `relief`,
+  `grief`, `waif` — so leading with the irregular reading does not merely risk
+  a miss for these; it wins outright over the regular verb the learner
+  actually captured (`saves` resolves to `safe`, not `save`). The order is
+  nonetheless forced: putting the plain `-s` reading first would resurrect
+  the `leaves`→`leave` bug this fix exists to close, and there is no
+  dictionary at this layer to arbitrate between two candidates that are both
+  real headwords. The exposure is narrowed, but not closed, by where the
+  probe sits: it only runs after `inflections` has missed, and
+  `scripts/convert-kaikki.mjs` drops a harvested form only when two
+  *different* headwords claim it, so a single-headword verb like `serves` or
+  `believes` keeps its correct harvested inflection in a normally-converted
+  dictionary and never reaches this probe at all. That mitigation is
+  weakest exactly where the feature is most needed: entries whose `forms`
+  list is thin or absent — the low-frequency case this whole feature exists
+  to serve — are also the ones with no harvested inflection to intercept the
+  collision before it reaches the derived probe.
+- **Declining `-ves` for dedup regressed a common `-ives` noun class.**
+  `relatives`, `natives`, `objectives`, `alternatives`, `motives`,
+  `initiatives`, `executives`, `detectives`, and `perspectives` no longer
+  fold with a repeated plural capture of the same word, because `dedupLemma`
+  now declines the whole `-ves` family instead of picking the plain `-s`
+  reading it used before this fix. The consequence is a failed merge — two
+  entries where the learner would expect one — which is the tolerated
+  direction, not the forbidden one: a missed merge is inert, while `leaves`
+  folding into `leave` was a wrong merge that silently mixed two unrelated
+  words into one entry. Between a common vocabulary class failing to fold
+  and reinstating a wrong merge, the design takes the failed fold every time.
 - **`buses` derives the dedup key `buse`.** Wrong, and deliberately tolerated:
   it collides with nothing, so the entry simply fails to merge. Lookup still
   finds `bus`, because `bus` is among the candidates it receives.
+- **A lexicalized plural whose singular is a different concept folds for
+  real, not inertly.** `glasses`→`glass`, `arms`→`arm`, `customs`→`custom`,
+  and `clothes`→`clothe` all land on a real headword, unlike `buses`→`buse`
+  above. This is inherent to deriving a dedup key without a dictionary to
+  arbitrate: nothing here can tell `glasses` the eyewear apart from `glass`
+  the material, because the capture path reads no dictionary at all (see
+  "Dedup" above). It only fires when the learner
+  has already captured the colliding word, and when it does, the capture the
+  learner meant disappears into that unrelated entry instead of getting its
+  own. Accepted: avoiding it would mean either consulting a dictionary at
+  capture time, which this design deliberately does not do, or maintaining a
+  stop-list of every such pair, which is open-ended in a way the `-ics`
+  stop-list is not.
 - **The stop-list will be incomplete.** It is a dedup-safety device only. A word
   missing from it produces a wrong dedup key, whose usual consequence is a failed
   merge rather than a wrong one; lookup is unaffected because a bad candidate

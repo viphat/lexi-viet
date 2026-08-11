@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { buildDictionaryIndex, lookupDictionary, lookupIpa, parseDictionaryDocument } from '../src/lib/dictionary';
+import {
+  buildDictionaryIndex, dictionaryLemmaKeys, lookupDictionary, lookupIpa, parseDictionaryDocument,
+} from '../src/lib/dictionary';
 import { maxIpaLength, type DictionaryDocumentV1 } from '../src/shared/dictionary';
 
 const text = JSON.stringify({
@@ -302,6 +304,20 @@ describe('dictionary parsing and lookup', () => {
     expect(index.headwords.account.ipa).toEqual([{ label: 'US', value: '/əˈkaʊnt/' }]);
   });
 
+  it('hands out senses a caller cannot use to corrupt the index', () => {
+    const index = ipaIndex();
+    const result = lookupDictionary(index, 'account');
+
+    if (result.kind !== 'exact') throw new Error('expected an exact match');
+    result.senses[0].meanings[0] = 'mutated';
+    result.senses[0].meanings.push('added');
+    result.senses.push({ meanings: ['injected'] });
+
+    expect(lookupDictionary(index, 'account')).toMatchObject({
+      senses: [{ meanings: ['tài khoản'] }],
+    });
+  });
+
   it('returns the headword transcription of a phrase and no component chips', () => {
     expect(lookupIpa(ipaIndex(), 'bear in mind')).toEqual({
       headwordIpa: [{ label: 'UK', value: '/bɛː ɪn maɪnd/' }],
@@ -365,5 +381,89 @@ describe('dictionary parsing and lookup', () => {
     expect(lookupIpa(ipaIndex(), 'into')).toEqual({ headwordIpa: [], componentIpa: [] });
     expect(lookupIpa(ipaIndex(), 'absent')).toEqual({ headwordIpa: [], componentIpa: [] });
     expect(lookupIpa(ipaIndex(), '   ')).toEqual({ headwordIpa: [], componentIpa: [] });
+  });
+
+  it('falls back to a derived bare form when both direct probes miss', () => {
+    const parsed = parseDictionaryDocument(JSON.stringify({
+      format: 'lexiviet.dictionary', version: 1,
+      source: { name: 'Test', attribution: 'Test attribution', license: 'Test licence' },
+      entries: [
+        { headword: 'cloze', senses: [{ meanings: ['điền khuyết'] }] },
+        { headword: 'will', senses: [{ meanings: ['sẽ'] }] },
+        { headword: 'run', senses: [{ meanings: ['chạy'] }] },
+      ],
+    }));
+    if (!parsed.ok) throw new Error('fixture failed to parse');
+    const index = buildDictionaryIndex(parsed.document, 'imported', 1);
+
+    expect(lookupDictionary(index, 'clozes')).toMatchObject({
+      kind: 'base-form', query: 'clozes', headword: 'cloze',
+    });
+    // Candidate order decides: `will` is the stem, `wil` the undoubled form.
+    expect(lookupDictionary(index, 'willing')).toMatchObject({
+      kind: 'base-form', headword: 'will',
+    });
+    // The reverse: `runn` is not a headword, so the undoubled form wins.
+    expect(lookupDictionary(index, 'running')).toMatchObject({
+      kind: 'base-form', headword: 'run',
+    });
+    expect(lookupDictionary(index, 'zzzles')).toEqual({ kind: 'none', query: 'zzzles' });
+  });
+
+  it('resolves an unlisted -ves plural to its -f headword', () => {
+    const parsed = parseDictionaryDocument(JSON.stringify({
+      format: 'lexiviet.dictionary', version: 1,
+      source: { name: 'Test', attribution: 'Test attribution', license: 'Test licence' },
+      entries: [{ headword: 'leaf', senses: [{ meanings: ['lá'] }] }],
+    }));
+    if (!parsed.ok) throw new Error('fixture failed to parse');
+    const index = buildDictionaryIndex(parsed.document, 'imported', 1);
+
+    expect(lookupDictionary(index, 'leaves')).toMatchObject({
+      kind: 'base-form', query: 'leaves', headword: 'leaf',
+    });
+  });
+
+  it('prefers the dictionary inflection table over a derived form', () => {
+    const parsed = parseDictionaryDocument(JSON.stringify({
+      format: 'lexiviet.dictionary', version: 1,
+      source: { name: 'Test', attribution: 'Test attribution', license: 'Test licence' },
+      entries: [
+        { headword: 'boxis', inflections: ['boxes'], senses: [{ meanings: ['trục'] }] },
+        // `boxes` derives to `box`, which IS a headword here, so a reversed probe
+        // order would return `box` instead of `boxis`. Without this headword the
+        // test passes even if the probes ran in the wrong order, because the
+        // derived path would return nothing either way.
+        { headword: 'box', senses: [{ meanings: ['rìu'] }] },
+      ],
+    }));
+    if (!parsed.ok) throw new Error('fixture failed to parse');
+    const index = buildDictionaryIndex(parsed.document, 'imported', 1);
+
+    expect(lookupDictionary(index, 'boxes')).toMatchObject({ headword: 'boxis' });
+  });
+
+  it('derives a bare form for each component of a phrase', () => {
+    const parsed = parseDictionaryDocument(JSON.stringify({
+      format: 'lexiviet.dictionary', version: 1,
+      source: { name: 'Test', attribution: 'Test attribution', license: 'Test licence' },
+      entries: [{ headword: 'cloze', senses: [{ meanings: ['điền khuyết'] }] }],
+    }));
+    if (!parsed.ok) throw new Error('fixture failed to parse');
+    const index = buildDictionaryIndex(parsed.document, 'imported', 1);
+
+    expect(lookupDictionary(index, 'nested clozes')).toMatchObject({
+      kind: 'component',
+      matches: [{ kind: 'component-base-form', query: 'clozes', headword: 'cloze' }],
+    });
+  });
+
+  it('lists every derived key the lookup can probe', () => {
+    expect(dictionaryLemmaKeys('clozes')).toEqual(['cloze', 'cloz']);
+    // Each component contributes its own candidates: `nested` -> `nest`/`neste`
+    // (an ordinary dropped-e/undouble split) ahead of `clozes` -> `cloze`/`cloz`.
+    expect(dictionaryLemmaKeys('nested clozes')).toEqual(['nest', 'neste', 'cloze', 'cloz']);
+    expect(dictionaryLemmaKeys('run')).toEqual([]);
+    expect(dictionaryLemmaKeys('   ')).toEqual([]);
   });
 });

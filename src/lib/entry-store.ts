@@ -46,6 +46,7 @@ import {
   parseDictionaryDocument,
   shardDictionaryIndex,
 } from './dictionary';
+import { lemmaCandidates } from './lemma';
 
 const entriesKey = 'entries';
 /** Pre-shard layout. Read once to migrate it, then removed. */
@@ -235,7 +236,9 @@ export function getDictionaryStatus(): Promise<DictionaryStatus> {
  * The shards `text` could possibly match, assembled into the same shape as a
  * whole index so `lookupDictionary` runs against it unchanged. Two rounds of
  * reads because an inflection and the headword it resolves to are independent
- * keys, and nothing says they share a shard.
+ * keys, and nothing says they share a shard. The second round also fetches
+ * derived bare-form candidates, but only for keys the first round left
+ * unresolved — a surface-form hit must not pay for the fallback.
  */
 export async function readDictionarySlice(
   text: string,
@@ -264,9 +267,18 @@ export async function readDictionarySlice(
     if (headwordKey !== undefined) inflections[key] = headwordKey;
   }
 
-  const unresolved = [...new Set(Object.values(inflections))]
+  // Both inputs to the second round are known once the first returns, so the
+  // candidate reads join the round that already resolves inflection targets
+  // rather than adding a third. The round-trip count is unchanged; only its
+  // width grows, and only for keys the first round failed to resolve.
+  const unmatched = keys.filter((key) =>
+    ownValue(headwords, key) === undefined && ownValue(inflections, key) === undefined);
+  const derived = [...new Set(unmatched.flatMap((key) => lemmaCandidates(key)))];
+  const inflectionTargets = [...new Set(Object.values(inflections))];
+
+  const pending = [...new Set([...inflectionTargets, ...derived])]
     .filter((key) => ownValue(headwords, key) === undefined);
-  const resolved = await Promise.all(unresolved.map(async (key) => [
+  const resolved = await Promise.all(pending.map(async (key) => [
     key,
     ownValue(await readShard<DictionaryEntry>(headwordShardKey(dictionaryShardOf(key))), key),
   ] as const));

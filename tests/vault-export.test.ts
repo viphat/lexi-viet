@@ -8,7 +8,6 @@ const word = (overrides: Partial<WordEntry> = {}): WordEntry => ({
   kind: 'word',
   id: 'w1',
   text: 'take into account',
-  normalized: 'take into account',
   note: '',
   tags: [],
   occurrences: [{
@@ -268,7 +267,6 @@ describe('buildVaultNotes', () => {
     it('collapses a newline embedded in entry.text so the H1 cannot open a second heading or break', () => {
       const files = buildVaultNotes([word({
         text: 'take into account\n## Nghĩa\ncân nhắc\n---\nlexiviet: "forged"',
-        normalized: 'take into account',
       })], exportedAt);
       const noteFile = files.find((file) => file.path.startsWith('words/'));
       if (!noteFile) throw new Error(`no word note: got ${files.map((f) => f.path).join(', ')}`);

@@ -118,6 +118,61 @@ describe('sharded dictionary storage', () => {
     await expect(getDictionaryStatus()).resolves.toEqual({ available: false });
     await expect(readDictionarySlice('run')).resolves.toBeUndefined();
   });
+
+  it('answers a derived bare form exactly as the whole index would', async () => {
+    // Parity is the invariant: a sliced lookup must not miss what a whole index
+    // would find. The shared fixture has no word whose bare form differs from
+    // its surface, so this test imports its own single-entry dictionary.
+    const clozeText = JSON.stringify({
+      ...document,
+      entries: [{ headword: 'cloze', senses: [{ meanings: ['điền khuyết'] }] }],
+    });
+    await importDictionary(clozeText);
+
+    const slice = await readDictionarySlice('clozes');
+    expect(slice).toBeTruthy();
+    expect(lookupDictionary(slice!, 'clozes')).toMatchObject({
+      kind: 'base-form', headword: 'cloze',
+    });
+  });
+
+  // The fast path must not pay for the fallback. The query is `clozes` in
+  // both halves; only the dictionary changes. `lemmaCandidates('clozes')` is
+  // `['cloze', 'cloz']` either way, so the candidate list is never empty —
+  // what differs is whether round one already resolved `clozes` itself. When
+  // the dictionary's headword is `clozes`, round one resolves it and the
+  // "only unresolved keys" filter must keep round two from ever touching the
+  // candidate shards. When the headword is `cloze` instead, `clozes` stays
+  // unresolved after round one, so round two must fetch its candidates to
+  // find the entry. If the filter were removed, both halves would fetch
+  // candidates regardless of resolution and the two counts would converge,
+  // so the strict inequality below would fail.
+  it('reads no candidate shard when the surface form is a headword', async () => {
+    const clozesIsHeadword = JSON.stringify({
+      ...document,
+      entries: [{ headword: 'clozes', senses: [{ meanings: ['điền khuyết (số nhiều)'] }] }],
+    });
+    await importDictionary(clozesIsHeadword);
+
+    const hit = vi.spyOn(fakeBrowser.storage.local, 'get');
+    await readDictionarySlice('clozes');
+    const hitReads = hit.mock.calls.length;
+    hit.mockRestore();
+
+    fakeBrowser.reset();
+    vi.restoreAllMocks();
+
+    const clozeIsHeadword = JSON.stringify({
+      ...document,
+      entries: [{ headword: 'cloze', senses: [{ meanings: ['điền khuyết'] }] }],
+    });
+    await importDictionary(clozeIsHeadword);
+
+    const miss = vi.spyOn(fakeBrowser.storage.local, 'get');
+    await readDictionarySlice('clozes');
+
+    expect(miss.mock.calls.length).toBeGreaterThan(hitReads);
+  });
 });
 
 describe('migration from the single-key dictionary', () => {

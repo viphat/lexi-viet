@@ -6,7 +6,7 @@ import type { Occurrence } from '../src/shared/model';
 
 const wordEntry = {
   id: 'w1', kind: 'word' as const, text: 'running account',
-  normalized: 'running account', note: '', tags: ['work'],
+  note: '', tags: ['work'],
   occurrences: [] as Occurrence[], status: 'inbox' as const, createdAt: 1, updatedAt: 1,
 };
 
@@ -14,7 +14,6 @@ const secondWordEntry = {
   ...wordEntry,
   id: 'w2',
   text: 'second word',
-  normalized: 'second word',
 };
 
 const staleLookupResult = {
@@ -29,13 +28,13 @@ const staleLookupResult = {
 // against stored enrichment, not just `text`/`note`/`tags`/source fields.
 const googleMatchEntry = {
   ...wordEntry,
-  id: 'v-google', text: 'alpha entry', normalized: 'alpha entry', tags: [],
+  id: 'v-google', text: 'alpha entry', tags: [],
   googleTranslation: { text: 'táo tàu', detectedSourceLanguage: 'en', requestedAt: 1 },
 };
 
 const aiTranslationMatchEntry = {
   ...wordEntry,
-  id: 'v-ai-translation', text: 'beta entry', normalized: 'beta entry', tags: [],
+  id: 'v-ai-translation', text: 'beta entry', tags: [],
   aiAnnotation: {
     translation: 'táo tàu', insight: null, rawText: '',
     provider: 'openai' as const, model: 'gpt-5.6-luna', requestedAt: 1,
@@ -44,7 +43,7 @@ const aiTranslationMatchEntry = {
 
 const aiMeaningMatchEntry = {
   ...wordEntry,
-  id: 'v-ai-meaning', text: 'gamma entry', normalized: 'gamma entry', tags: [],
+  id: 'v-ai-meaning', text: 'gamma entry', tags: [],
   aiAnnotation: {
     translation: '',
     insight: {
@@ -56,7 +55,7 @@ const aiMeaningMatchEntry = {
 
 const aiRawTextOnlyEntry = {
   ...wordEntry,
-  id: 'v-ai-rawtext', text: 'delta entry', normalized: 'delta entry', tags: [],
+  id: 'v-ai-rawtext', text: 'delta entry', tags: [],
   aiAnnotation: {
     translation: '', insight: null, rawText: 'táo tàu',
     provider: 'openai' as const, model: 'gpt-5.6-luna', requestedAt: 1,
@@ -65,7 +64,7 @@ const aiRawTextOnlyEntry = {
 
 const noEnrichmentEntry = {
   ...wordEntry,
-  id: 'v-none', text: 'epsilon entry', normalized: 'epsilon entry', tags: [],
+  id: 'v-none', text: 'epsilon entry', tags: [],
 };
 
 // Distinct capture times, handed to the view in an order that is neither
@@ -73,19 +72,19 @@ const noEnrichmentEntry = {
 // view merely echoing back the order storage returned.
 const olderCapture = {
   ...wordEntry,
-  id: 'c-old', text: 'older capture', normalized: 'older capture', tags: [],
+  id: 'c-old', text: 'older capture', tags: [],
   createdAt: 100, updatedAt: 100,
 };
 
 const middleCapture = {
   ...olderCapture,
-  id: 'c-mid', text: 'middle capture', normalized: 'middle capture',
+  id: 'c-mid', text: 'middle capture',
   createdAt: 200, updatedAt: 200,
 };
 
 const newestCapture = {
   ...olderCapture,
-  id: 'c-new', text: 'newest capture', normalized: 'newest capture',
+  id: 'c-new', text: 'newest capture',
   createdAt: 300, updatedAt: 300,
 };
 

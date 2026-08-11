@@ -265,7 +265,6 @@ function parseEntry(value: unknown, discarded: DiscardCounts): Entry | undefined
     if (!Array.isArray(value.occurrences)) return undefined;
     const occurrences = value.occurrences.map(parseOccurrence);
     if (occurrences.some((occurrence) => occurrence === undefined)) return undefined;
-    if (typeof value.normalized !== 'string') return undefined;
 
     const review = salvage(
       value.review, parseReviewCard, () => { discarded.review += 1; },
@@ -274,7 +273,6 @@ function parseEntry(value: unknown, discarded: DiscardCounts): Entry | undefined
     return {
       kind: 'word',
       ...required,
-      normalized: value.normalized,
       occurrences: occurrences as Occurrence[],
       ...(review === undefined ? {} : { review }),
       ...annotations,

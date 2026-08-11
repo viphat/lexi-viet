@@ -9,7 +9,6 @@ const word = (overrides: Partial<WordEntry> = {}): WordEntry => ({
   kind: 'word',
   id: 'w1',
   text: 'take into account',
-  normalized: 'take into account',
   note: '',
   tags: ['finance'],
   occurrences: [{
@@ -66,7 +65,7 @@ describe('parseBackupDocument', () => {
     const result = parseBackupDocument(documentText());
     if (!result.ok) throw new Error(`expected ok, got ${result.code}`);
 
-    expect(result.document.entries).toEqual(snapshot().entries);
+    expect(result.document.entries).toEqual([word()]);
     expect(result.document.reviewLog).toEqual(snapshot().reviewLog);
     expect(result.document.reviewSettings).toEqual({ dailyNewLimit: 30 });
   });
@@ -228,6 +227,34 @@ describe('parseBackupDocument', () => {
     if (!result.ok) throw new Error(`expected ok, got ${result.code}`);
 
     expect(result.discarded.aiSettings).toBe(0);
+  });
+
+  // These two entry literals are written out rather than derived from
+  // `word()` on purpose: Task 5 strips `normalized` from `word()`, and a test
+  // that destructured the field off `word()` would quietly stop testing
+  // anything.
+  const wordEntry = {
+    kind: 'word', id: 'w1', text: 'clozes', note: '', tags: [],
+    occurrences: [], createdAt: 100, updatedAt: 200, status: 'inbox',
+  };
+
+  it('restores a word entry that carries no normalized field', () => {
+    const result = parseBackupDocument(documentText({ entries: [wordEntry] }));
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.document.entries).toHaveLength(1);
+    expect(result.document.entries[0]).not.toHaveProperty('normalized');
+  });
+
+  it('drops a normalized field carried by an older backup', () => {
+    const result = parseBackupDocument(
+      documentText({ entries: [{ ...wordEntry, normalized: 'clozes' }] }),
+    );
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.document.entries[0]).not.toHaveProperty('normalized');
   });
 });
 

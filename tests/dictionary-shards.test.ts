@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildDictionaryIndex,
+  dictionaryLemmaKeys,
   dictionaryLookupKeys,
   dictionaryShardCount,
   dictionaryShardOf,
@@ -106,6 +107,32 @@ describe('dictionaryLookupKeys', () => {
 
     for (const query of ['running', 'RUN!', 'running account', 'take into account', 'missing']) {
       const keys = new Set(dictionaryLookupKeys(query));
+      const slice: ActiveDictionary = { ...full, headwords: {}, inflections: {} };
+
+      for (const key of keys) {
+        if (full.headwords[key]) slice.headwords[key] = full.headwords[key];
+        if (full.inflections[key]) {
+          const headword = full.inflections[key];
+          slice.inflections[key] = headword;
+          slice.headwords[headword] = full.headwords[headword];
+        }
+      }
+
+      expect(lookupDictionary(slice, query)).toEqual(lookupDictionary(full, query));
+    }
+  });
+
+  // The same contract, extended to the derived keys. The lookup now probes keys
+  // that `dictionaryLookupKeys` alone does not return, so a slice built without
+  // `dictionaryLemmaKeys` would silently miss a match the whole index finds.
+  it('covers every derived key the full lookup would probe', () => {
+    const full = buildDictionaryIndex({
+      ...document,
+      entries: [...document.entries, { headword: 'cloze', senses: [{ meanings: ['điền khuyết'] }] }],
+    }, 'imported', 42);
+
+    for (const query of ['clozes', 'running', 'clozes account', 'missing']) {
+      const keys = [...dictionaryLookupKeys(query), ...dictionaryLemmaKeys(query)];
       const slice: ActiveDictionary = { ...full, headwords: {}, inflections: {} };
 
       for (const key of keys) {
