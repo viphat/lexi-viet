@@ -51,7 +51,11 @@ Phase 5 inherits every existing invariant and adds no exception:
 - Runtime dependencies stay `react`, `react-dom`, and `ts-fsrs`. The ZIP writer
   is hand-rolled specifically so this phase adds none.
 - Untrusted text — entry text, notes, tags, source URLs, translations, and AI
-  output — stays inert in every artifact this phase produces.
+  output — is neutralized against the two concrete risks it poses in an
+  exported artifact: forging or breaking YAML frontmatter, and forging
+  Markdown document structure (a heading, a `---` break, a non-http(s) link
+  target) in the note body. It is not inert Markdown — see "Recorded decisions
+  and limits" for what that leaves standing.
 
 ## Dependencies
 
@@ -135,6 +139,7 @@ interface DiscardCounts {
   reviewSettings: number;   // 0 or 1
   aiSettings: number;       // 0 or 1
   reviewLogTrimmed: number;
+  reviewLogDropped: number;
 }
 
 type RestoreBackupResult =
@@ -144,7 +149,14 @@ type RestoreBackupResult =
 
 `DiscardCounts` is per-field rather than one total so the panel can say which
 kind of annotation was lost. "3 discarded" invites the learner to guess; "3 AI
-annotations discarded" tells them what to re-request.
+annotations discarded" tells them what to re-request. `reviewLogTrimmed` and
+`reviewLogDropped` are both about the review log but count two different
+things: trimming removes the *oldest* records once the log exceeds
+`reviewLogLimit`, entirely independent of whether they parsed cleanly; dropping
+removes a record that failed validation, wherever it falls in the log. Every
+record — even one that would have been trimmed anyway — is validated first, so
+a damaged record is always counted as dropped rather than silently absorbed
+into the trim.
 
 `format` and `version` discriminate the document exactly as
 `lexiviet.dictionary` does, so an unrelated JSON file is rejected by shape
@@ -304,14 +316,40 @@ Obsidian tags.
 This is the export-side counterpart of the rule that untrusted text renders
 only as a plain React text node. It is a control, not a formatting preference.
 
+### Body Markdown is neutralized, not escaped
+
+Frontmatter is not the only place untrusted text can forge structure. The note
+body is Markdown, and a value emitted into it raw can open a `## Nghĩa` heading
+or a `---` break the learner never wrote, or carry a `javascript:`/`data:` link
+target that executes or renders instead of just displaying as text.
+
+Three narrow controls address this, all in `src/lib/vault-export.ts`:
+
+- **Bullet values are collapsed to one line.** A newline inside a `- ` bullet
+  (in an occurrence's label or its surrounding-text snippet) is whitespace, not
+  a boundary Markdown should ever read as structural.
+- **A line-leading `#` and a line consisting only of `---` are escaped** in
+  multi-line body values — the note, the AI meaning, and each insight bullet —
+  via one small helper (`escapeBodyMarkdown`) used at every site. This is
+  targeted: it does not touch emphasis, links, or any other Markdown, only the
+  two constructs that turn a line into document structure.
+- **A Markdown link is only emitted for an `http:`/`https:` target.** Any other
+  scheme, or a target containing whitespace, is rendered as its label in plain
+  text with no link at all.
+
+What this does not do is escape Markdown generally — see "Recorded decisions
+and limits" for the residual formatting risk that leaves standing.
+
 ### Filenames and byte stability
 
 A slug is derived from the entry text: NFKC, lowercase, every character outside
 `[a-z0-9]` replaced with `-`, runs collapsed, leading and trailing `-` trimmed,
-truncated to 60 characters. An empty result falls back to the entry id. A
-collision suffix is appended **after** truncation, so a filename can reach 60
-characters plus its suffix rather than having the suffix truncated away — which
-would defeat the whole point of adding it.
+truncated to 60 characters. An empty result falls back to a slug of the entry
+id by the same rule, and then to the literal `entry` if that is empty too —
+the id is attacker-supplied after a restore, so it is never trusted as a raw
+path component. A collision suffix is appended **after** truncation, so a
+filename can reach 60 characters plus its suffix rather than having the suffix
+truncated away — which would defeat the whole point of adding it.
 
 Slugs are ASCII-only so a filename behaves the same on every filesystem. The
 cost is that non-ASCII text degrades: `café` slugs to `caf`. Collisions are
@@ -495,3 +533,11 @@ Phase 5 is accepted when:
 - **Review state in frontmatter is informational.** `review_state` and
   `review_due` are exported for filtering in Obsidian; they are not a scheduling
   authority and are not read back.
+- **Body text is neutralized, not made inert.** Frontmatter scalars are fully
+  quoted, and body text has line-leading `#`/bare `---` escaped and non-http(s)
+  link targets refused — but a note body is still rendered as Markdown. Untrusted
+  text can still apply inline formatting a plain-text field would not: `*asterisks*`
+  render as emphasis, `` `backticks` `` as code, and similar. This is a
+  presentation quirk, not the structural-forgery or link-target risk the
+  controls above close, and it is accepted rather than fixed by escaping
+  Markdown generally, which would make ordinary notes unreadable.

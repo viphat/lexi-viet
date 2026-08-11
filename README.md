@@ -75,7 +75,7 @@ npm run build
 | 6 | Encrypted folder sync (not yet built) |
 
 The required permission set is exactly `activeTab`, `contextMenus`, `scripting`,
-`storage`, and `tts`, and there are no `host_permissions`. Phase 4 added four
+`storage`, `tts`, and `unlimitedStorage`, and there are no `host_permissions`. Phase 4 added four
 **optional** host permissions, which Chrome does not grant until you accept a
 prompt:
 
