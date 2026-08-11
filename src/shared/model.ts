@@ -23,7 +23,6 @@ export interface WordEntry {
   kind: 'word';
   id: string;
   text: string;
-  normalized: string;
   note: string;
   tags: string[];
   occurrences: Occurrence[];

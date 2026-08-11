@@ -10,7 +10,6 @@ const word = (id: string): WordEntry => ({
   kind: 'word',
   id,
   text: id,
-  normalized: id,
   note: '',
   tags: [],
   occurrences: [],

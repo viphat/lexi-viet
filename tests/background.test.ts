@@ -36,7 +36,6 @@ const savedWord = (id: string, text: string) => ({
   kind: 'word' as const,
   id,
   text,
-  normalized: text,
   note: '',
   tags: [],
   occurrences: [],
@@ -164,7 +163,6 @@ describe('handleRequest', () => {
       kind: 'word',
       id: 'word-1',
       text: 'running',
-      normalized: 'running',
       note: '',
       tags: [],
       occurrences: [],
@@ -186,7 +184,6 @@ describe('handleRequest', () => {
       kind: 'word',
       id: 'word-missing',
       text: 'missing',
-      normalized: 'missing',
       note: '',
       tags: [],
       occurrences: [],
@@ -312,7 +309,6 @@ describe('handleRequest', () => {
       kind: 'word',
       id: 'word-1',
       text: 'take into account',
-      normalized: 'take into account',
       note: '',
       tags: [],
       occurrences: [],
@@ -344,7 +340,7 @@ describe('handleRequest', () => {
 
   it('queues a captured word as a new card and grades it', async () => {
     await mutateEntries((entries) => entries.push({
-      kind: 'word', id: 'word-1', text: 'account', normalized: 'account',
+      kind: 'word', id: 'word-1', text: 'account',
       note: '', tags: [], occurrences: [], createdAt: 1, updatedAt: 1, status: 'inbox',
     }));
 
@@ -389,7 +385,7 @@ describe('handleRequest', () => {
 
   it('rejects a cloze on a word entry and an invalid cloze range', async () => {
     await mutateEntries((entries) => entries.push({
-      kind: 'word', id: 'word-1', text: 'account', normalized: 'account',
+      kind: 'word', id: 'word-1', text: 'account',
       note: '', tags: [], occurrences: [], createdAt: 1, updatedAt: 1, status: 'inbox',
     }));
 
@@ -430,7 +426,7 @@ describe('handleRequest', () => {
   });
 
   const seedTranslatableWord = () => mutateEntries((entries) => entries.push({
-    kind: 'word', id: 'word-t', text: 'account', normalized: 'account',
+    kind: 'word', id: 'word-t', text: 'account',
     note: '', tags: [],
     occurrences: [{
       sourceTitle: 'T', sourceUrl: 'https://example.com/a', sourceDomain: 'example.com',

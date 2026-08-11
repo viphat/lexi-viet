@@ -270,16 +270,13 @@ function parseEntry(value: unknown, discarded: DiscardCounts): Entry | undefined
       value.review, parseReviewCard, () => { discarded.review += 1; },
     );
 
-    // `WordEntry.normalized` is still required by src/shared/model.ts (that
-    // field's removal is a later task); the parser intentionally no longer
-    // produces it, so the object is cast rather than widening the type here.
     return {
       kind: 'word',
       ...required,
       occurrences: occurrences as Occurrence[],
       ...(review === undefined ? {} : { review }),
       ...annotations,
-    } as Entry;
+    };
   }
 
   if (value.kind === 'sentence') {

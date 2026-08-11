@@ -29,7 +29,6 @@ const word = (overrides: Partial<Entry> = {}): Entry => ({
   kind: 'word',
   id: 'word-1',
   text: 'account',
-  normalized: 'account',
   note: '',
   tags: [],
   occurrences: [],

@@ -9,7 +9,6 @@ const word = (overrides: Partial<WordEntry> = {}): WordEntry => ({
   kind: 'word',
   id: 'w1',
   text: 'take into account',
-  normalized: 'take into account',
   note: '',
   tags: ['finance'],
   occurrences: [{
@@ -66,8 +65,7 @@ describe('parseBackupDocument', () => {
     const result = parseBackupDocument(documentText());
     if (!result.ok) throw new Error(`expected ok, got ${result.code}`);
 
-    const { normalized: _normalized, ...expectedEntry } = word();
-    expect(result.document.entries).toEqual([expectedEntry]);
+    expect(result.document.entries).toEqual([word()]);
     expect(result.document.reviewLog).toEqual(snapshot().reviewLog);
     expect(result.document.reviewSettings).toEqual({ dailyNewLimit: 30 });
   });

@@ -37,7 +37,6 @@ const word = (id: string) => ({
   kind: 'word' as const,
   id,
   text: id,
-  normalized: id,
   note: '',
   tags: [],
   occurrences: [],

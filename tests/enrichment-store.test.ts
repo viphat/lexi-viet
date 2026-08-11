@@ -46,7 +46,6 @@ async function seedWord(): Promise<void> {
     kind: 'word',
     id: 'word-1',
     text: 'take into account',
-    normalized: 'take into account',
     note: 'my note',
     tags: ['idiom'],
     occurrences: [{
@@ -125,7 +124,7 @@ describe('readEnrichmentTarget', () => {
 
   it('treats a word with no occurrences as having empty context', async () => {
     await mutateEntries((entries) => entries.push({
-      kind: 'word', id: 'word-2', text: 'bare', normalized: 'bare',
+      kind: 'word', id: 'word-2', text: 'bare',
       note: '', tags: [], occurrences: [], createdAt: 1, updatedAt: 1, status: 'inbox',
     }));
 

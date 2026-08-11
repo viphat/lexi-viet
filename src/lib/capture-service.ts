@@ -1,5 +1,5 @@
 import { mutateEntries } from './entry-store';
-import { normalizeWordPhrase } from './normalize';
+import { dedupLemma } from './lemma';
 import { sanitizeOccurrence } from './source';
 import type {
   CaptureInput,
@@ -18,9 +18,12 @@ export async function captureEntry(input: CaptureInput): Promise<CaptureResult> 
     const now = Date.now();
 
     if (input.kind === 'word') {
-      const normalized = normalizeWordPhrase(text);
+      // Derived rather than stored: the key comes from the immutable
+      // `entry.text`, so tuning the lemma rules re-keys existing entries
+      // instead of leaving a stored key stale.
+      const key = dedupLemma(text);
       const existing = entries.find((entry): entry is WordEntry =>
-        entry.kind === 'word' && entry.normalized === normalized,
+        entry.kind === 'word' && dedupLemma(entry.text) === key,
       );
 
       if (existing) {
@@ -33,7 +36,6 @@ export async function captureEntry(input: CaptureInput): Promise<CaptureResult> 
         kind: 'word',
         id: crypto.randomUUID(),
         text,
-        normalized,
         note: '',
         tags: [],
         occurrences: [occurrence],

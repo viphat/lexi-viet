@@ -30,7 +30,6 @@ const word = (
   kind: 'word',
   id,
   text: id,
-  normalized: id,
   note: '',
   tags: [],
   occurrences: [],
@@ -284,7 +283,7 @@ describe('queue card enrichment snapshots', () => {
   it('carries translations and meaning as plain strings on a word card', () => {
     const queue = buildReviewQueue({
       entries: [{
-        kind: 'word', id: 'word-1', text: 'account', normalized: 'account',
+        kind: 'word', id: 'word-1', text: 'account',
         note: '', tags: [], occurrences: [], createdAt: 1, updatedAt: 1,
         status: 'inbox',
         googleTranslation: {
@@ -320,7 +319,7 @@ describe('queue card enrichment snapshots', () => {
   it('uses empty strings when an entry has no enrichment', () => {
     const queue = buildReviewQueue({
       entries: [{
-        kind: 'word', id: 'word-2', text: 'bare', normalized: 'bare',
+        kind: 'word', id: 'word-2', text: 'bare',
         note: '', tags: [], occurrences: [], createdAt: 1, updatedAt: 1,
         status: 'inbox',
       }],
@@ -373,7 +372,7 @@ describe('queue card enrichment snapshots', () => {
   it('carries the AI transcription onto a word card and omits it from a cloze card', () => {
     const wordQueue = buildReviewQueue({
       entries: [{
-        kind: 'word', id: 'word-1', text: 'account', normalized: 'account',
+        kind: 'word', id: 'word-1', text: 'account',
         note: '', tags: [], occurrences: [], createdAt: 1, updatedAt: 1,
         status: 'inbox',
         aiAnnotation: {
@@ -396,7 +395,7 @@ describe('queue card enrichment snapshots', () => {
   it('uses an empty string when a word entry has no AI transcription', () => {
     const queue = buildReviewQueue({
       entries: [{
-        kind: 'word', id: 'word-2', text: 'bare', normalized: 'bare',
+        kind: 'word', id: 'word-2', text: 'bare',
         note: '', tags: [], occurrences: [], createdAt: 1, updatedAt: 1,
         status: 'inbox',
       }],
