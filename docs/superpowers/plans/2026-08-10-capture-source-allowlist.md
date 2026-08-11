@@ -520,5 +520,12 @@ confirmation rather than a gate. Run it once after Task 2.
   access to file URLs" on the extension's details page for the selection to be
   readable), select a word, and save it. The Source section shows the path as
   plain text with no link and no domain line.
-- [ ] Open `chrome://settings`, and confirm the capture shortcut reports "This
-  page does not support capture" rather than writing a source.
+- [ ] Open a `data:`, `blob:`, or `view-source:` tab, select some text, and
+  save it with the context menu rather than the keyboard shortcut — the
+  context menu reaches `info.selectionText` from Chrome itself, so it works
+  even on a page the extension cannot inject a content script into, which a
+  `chrome://` page would rule out. Confirm the capture succeeds and the
+  Collection entry's Source section is blank (no title, no URL, no domain),
+  rather than the capture failing or a source being recorded. This is the
+  observable new behavior: this scheme used to be stored verbatim, and it now
+  blanks instead.

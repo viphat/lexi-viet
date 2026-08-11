@@ -76,6 +76,14 @@ function escapeBodyMarkdown(value: string): string {
  * whitespace is rejected too — a well-formed URL never contains raw
  * whitespace, and accepting one would let a newline inside `(...)` break the
  * link syntax and reintroduce the same structural-injection risk.
+ *
+ * `isLinkableSource` in `src/lib/source.ts` answers the sibling question for
+ * the dashboard's DOM `href` case, by parsing the URL with `new URL()`. This
+ * function adds rules on top that only matter for Markdown — rejecting
+ * whitespace, and requiring the literal `//` rather than whatever `new URL()`
+ * would normalize a scheme-only string into — so it deliberately does not
+ * delegate to `isLinkableSource`. They are two separate decisions that happen
+ * to agree most of the time; do not collapse them into one.
  */
 function isSafeLinkUrl(url: string): boolean {
   return /^https?:\/\//i.test(url) && !/\s/.test(url);

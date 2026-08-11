@@ -270,6 +270,19 @@ describe('DashboardApp', () => {
     expect(source.queryByRole('link')).toBeNull();
   });
 
+  // The third `SourceLocation` branch: no source at all. Nothing else in this
+  // file asserts it, so deleting it would fail no test.
+  it('shows the no-source placeholder for an entry with no source URL', async () => {
+    installBasicRuntime({ entries: [sentenceEntry] });
+    render(<DashboardApp />);
+
+    await results().findByText('Sentence text for later.');
+
+    const source = within(screen.getByRole('region', { name: 'Source' }));
+    expect(source.getByText('No source URL')).toBeTruthy();
+    expect(source.queryByRole('link')).toBeNull();
+  });
+
   it('cancels permanent deletion without sending a request', async () => {
     const sendMessage = installBasicRuntime();
     vi.spyOn(window, 'confirm').mockReturnValue(false);

@@ -1,5 +1,10 @@
 import type { Occurrence, RawCaptureSource } from '../shared/model';
 
+// Schemes eligible to render as a link (see `isLinkableSource`): the subset
+// of source schemes that produce an address a browser can navigate to from an
+// extension page.
+const linkSchemes = new Set(['http:', 'https:']);
+
 /**
  * A capture's source is recorded only when the tab was somewhere the learner
  * could go back to: a page served over http(s), or a file they opened in the
@@ -7,10 +12,14 @@ import type { Occurrence, RawCaptureSource } from '../shared/model';
  * browser can show its own UI on grows with every release, and each one missed
  * was stored as a citation — a `chrome-search://` URL, or an entire document
  * inlined into a `data:` URI.
+ *
+ * Built from `linkSchemes` rather than listed on its own: the derivation
+ * encodes that every linkable scheme is necessarily a source, but not the
+ * reverse — `file:` is a source that is not linkable (see `isLinkableSource`).
+ * Adding a scheme to `linkSchemes` therefore also makes it storable; there is
+ * no way under this design to make something linkable without also making it
+ * a source.
  */
-const linkSchemes = new Set(['http:', 'https:']);
-// A file the learner opened in the browser is a real source, even though it is
-// not one a link can reach — see `isLinkableSource`.
 const sourceSchemes = new Set([...linkSchemes, 'file:']);
 
 function parseUrl(url: string): URL | null {
@@ -43,6 +52,14 @@ export function sanitizeOccurrence(input: RawCaptureSource): Occurrence {
  * Whether a stored `sourceUrl` can be offered as a link. A `file://` path is
  * worth recording but Chrome refuses to navigate to it from an extension page,
  * so linking it produces a link that silently does nothing when clicked.
+ *
+ * This governs the DOM `href` case only. `isSafeLinkUrl` in `vault-export.ts`
+ * answers the same "can this be a link target" question for Markdown output,
+ * and is deliberately stricter: it string-matches `^https?:\/\/` instead of
+ * parsing with `new URL()`, so (unlike here) it rejects a schema-technically-
+ * valid `http:example.com` that lacks the `//`, and it also rejects any URL
+ * containing whitespace, which would break Markdown link syntax itself. Do
+ * not merge the two or assume updating one covers the other.
  */
 export function isLinkableSource(url: string): boolean {
   const parsed = parseUrl(url);

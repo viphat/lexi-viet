@@ -124,10 +124,17 @@ function SourceLocation({ url }: { url: string }) {
 }
 ~~~
 
-Both the stored-or-not decision and the linkable-or-not decision read from
-`src/lib/source.ts`, so the two cannot drift into a state where a scheme is
-stored but rendered as a link that does nothing, or linked when it should not
-be. The dashboard already imports pure helpers from `src/lib` (`cloze`,
+Both the stored-or-not decision and the dashboard's linkable-or-not decision
+read from `src/lib/source.ts`, so those two specifically cannot drift apart:
+the dashboard cannot render a scheme as a link that does nothing, or fail to
+link one that should be linkable, without also getting `sanitizeOccurrence`
+wrong. This does not cover every place a stored `sourceUrl` is judged linkable
+— `isSafeLinkUrl` in `src/lib/vault-export.ts` answers the same question again
+for Markdown export output, deliberately separately, because Markdown link
+syntax has its own rules (no whitespace in the target) that the DOM `href`
+case does not share.
+
+The dashboard already imports pure helpers from `src/lib` (`cloze`,
 `tokenize`), so this adds no new dependency direction.
 
 The `source-path` class exists for layout, not decoration: `.source-list a`

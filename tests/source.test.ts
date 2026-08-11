@@ -66,12 +66,16 @@ describe('sanitizeOccurrence', () => {
     });
   });
 
-  // The two schemes that most cleanly show why this is an allowlist: neither is
-  // a browser-internal page by name, so no blocklist would have caught them.
+  // These are the schemes that most cleanly show why this is an allowlist:
+  // none is a browser-internal page by name, so no blocklist would have
+  // caught them. `blob:` is the scheme the design spec names as motivation for
+  // this change; a blob URL dies with its origin's session, so a stored one
+  // would be an address that is already dead by the time anyone reads it back.
   it.each([
     ['view-source:https://example.com/a'],
     ['devtools://devtools/bundled/inspector.html'],
-  ])('blanks a developer-tooling source (%s)', (url) => {
+    ['blob:https://example.com/abc'],
+  ])('blanks a non-source scheme (%s)', (url) => {
     const occurrence = sanitizeOccurrence({ title: 'Tooling', url, surrounding });
 
     expect(occurrence).toMatchObject({
@@ -129,6 +133,17 @@ describe('sanitizeOccurrence', () => {
 describe('isLinkableSource', () => {
   // `file:` is the whole reason this is a separate question from "is it a
   // source": it is stored, and it must not be offered as a link.
+  //
+  // The `javascript:` and `httpx://foo` rows below exist to fail a wrong
+  // implementation that every other row here lets through: a blocklist (e.g.
+  // `!['file:', 'data:', 'chrome:'].some((s) => url.startsWith(s))`) returns
+  // `true` for `javascript:alert(1)`, which would put a `javascript:` URL
+  // back into an `href` — this predicate guards untrusted input (see
+  // `src/lib/backup.ts`, which accepts any string as a restored `sourceUrl`).
+  // `httpx://foo` closes the adjacent gap: a naive `startsWith('http')` check
+  // would call it linkable too. Do not remove these thinking they are
+  // redundant with the rows above — a passing suite without them would not
+  // have caught either mistake.
   it.each([
     ['https://example.com/a', true],
     ['http://example.com/a', true],
@@ -137,6 +152,8 @@ describe('isLinkableSource', () => {
     ['chrome://newtab/', false],
     ['not a url', false],
     ['', false],
+    ['javascript:alert(1)', false],
+    ['httpx://foo', false],
   ])('rates %s as linkable: %s', (url, linkable) => {
     expect(isLinkableSource(url)).toBe(linkable);
   });
