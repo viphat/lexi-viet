@@ -147,10 +147,11 @@ CVC heuristic above but for a parallel reason: this probe only ever runs
 after the dictionary's own inflection table has already missed, and an
 irregular `-f`/`-fe` alternation (`leaf`/`leaves`, `knife`/`knives`) is far
 more likely to be missing from a thin harvested `forms` list than a regular
-verb's plain `-s` form is (`move`/`moves`). Non-word candidates like `mof`
-and `lof` are inert, matching no headword, so leading with the irregular
-reading costs nothing when the word turns out to be regular: `moves` still
-reaches `move` as its third candidate.
+verb's plain `-s` form is (`move`/`moves`). The ordering is nonetheless
+forced, not free: it is not merely a bet on a non-word candidate that
+matches nothing when it's wrong. See "Recorded decisions and limits" below
+for the real collision class this ordering costs, and why the ordering
+stays anyway.
 
 ### Lookup
 
@@ -281,6 +282,37 @@ fixture is updated by hand.
   English verbs — single-syllable CVC verbs are structurally protected,
   because English doubles them when the bare stem is what's intended — but the
   heuristic narrows this class of collision, it does not prove it empty.
+- **The `-ves` candidate order has a real collision class, not just an inert
+  one.** `saves`, `caves`, `serves`, `proves`, `believes`, `relieves`,
+  `grieves`, and `waives` all have a `stem+"f"` or `stem+"fe"` reading that is
+  itself a real headword — `safe`, `cafe`, `serf`, `prof`, `belief`, `relief`,
+  `grief`, `waif` — so leading with the irregular reading does not merely risk
+  a miss for these; it wins outright over the regular verb the learner
+  actually captured (`saves` resolves to `safe`, not `save`). The order is
+  nonetheless forced: putting the plain `-s` reading first would resurrect
+  the `leaves`→`leave` bug this fix exists to close, and there is no
+  dictionary at this layer to arbitrate between two candidates that are both
+  real headwords. The exposure is narrowed, but not closed, by where the
+  probe sits: it only runs after `inflections` has missed, and
+  `scripts/convert-kaikki.mjs` drops a harvested form only when two
+  *different* headwords claim it, so a single-headword verb like `serves` or
+  `believes` keeps its correct harvested inflection in a normally-converted
+  dictionary and never reaches this probe at all. That mitigation is
+  weakest exactly where the feature is most needed: entries whose `forms`
+  list is thin or absent — the low-frequency case this whole feature exists
+  to serve — are also the ones with no harvested inflection to intercept the
+  collision before it reaches the derived probe.
+- **Declining `-ves` for dedup regressed a common `-ives` noun class.**
+  `relatives`, `natives`, `objectives`, `alternatives`, `motives`,
+  `initiatives`, `executives`, `detectives`, and `perspectives` no longer
+  fold with a repeated plural capture of the same word, because `dedupLemma`
+  now declines the whole `-ves` family instead of picking the plain `-s`
+  reading it used before this fix. The consequence is a failed merge — two
+  entries where the learner would expect one — which is the tolerated
+  direction, not the forbidden one: a missed merge is inert, while `leaves`
+  folding into `leave` was a wrong merge that silently mixed two unrelated
+  words into one entry. Between a common vocabulary class failing to fold
+  and reinstating a wrong merge, the design takes the failed fold every time.
 - **`buses` derives the dedup key `buse`.** Wrong, and deliberately tolerated:
   it collides with nothing, so the entry simply fails to merge. Lookup still
   finds `bus`, because `bus` is among the candidates it receives.
