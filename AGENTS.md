@@ -42,6 +42,32 @@ These are not style preferences. Breaking one is a defect.
 - **Source English is never rewritten.** `entry.text` is immutable. Phase 3 adds
   no sentence-text editing, and that invariant is precisely what makes storing
   clozes as token index spans safe — indices cannot drift.
+- **A key derived from `entry.text` is computed, never stored.** The word dedup
+  key is `dedupLemma(entry.text)`, derived on the fly in `capture-service.ts`;
+  the `WordEntry.normalized` field that used to hold it is gone. `entry.text` is
+  immutable, so the key cannot go stale — and tuning a `lemma.ts` guard re-keys
+  every existing entry instead of leaving stored keys disagreeing with the
+  current rules. `backup.ts` must therefore neither require nor emit
+  `normalized`: while it still required the field, a backup written after the
+  field's removal would not parse, and a single unparseable entry rejects the
+  whole document. Backups written on either side of the change both restore.
+- **Every key the lookup probes is returned by a key function.**
+  `dictionaryLookupKeys` covers the surface form and phrase components;
+  `dictionaryLemmaKeys` covers `lemmaCandidates` over both. Their union must
+  cover every key `lookupDictionary` can probe, because `readDictionarySlice` reads
+  shards from those functions *before* the lookup runs — a probe added without
+  its key starts missing, on a sliced index only, matches a whole index finds.
+  Kept honest by the parity tests in `tests/dictionary-storage.test.ts` and
+  `tests/dictionary-shards.test.ts`, not by the comment next to the functions.
+  The split across rounds is a cost control, not a correctness boundary: lemma
+  keys are read only for round-1 misses, and they join the round that already
+  resolves inflection targets rather than adding a third round-trip.
+- **`lemma.ts` declines rather than guesses where dedup has no arbiter.**
+  `lemmaCandidates` may emit an ambiguous variant because the dictionary
+  discards a candidate that is not a headword; `dedupLemma` has no dictionary,
+  so `-ing`, `-ed`, and `-ves` return the surface form unchanged. A failed merge
+  is inert; merging two unrelated words into one entry is not. Do not "improve"
+  `dedupLemma` by teaching it to pick a side.
 - **Nothing hands out a reference to data it owns.** Queue cards carry plain
   values, never a reference into a stored `Entry` — that is why a word card has
   one `surrounding` string rather than its occurrence list. `getReviewSettings`
@@ -50,6 +76,12 @@ These are not style preferences. Breaking one is a defect.
 - **`patchEntry` is the only writer of `entry.updatedAt`.** No review write —
   `addCloze`, `removeCloze`, `gradeEntryCard` — touches it. Required by the
   Phase 3 design: grading a card must not reorder a recently-edited view.
+- **Deleting an entry takes its nested review state and nothing else.**
+  `deleteEntry` removes the entry, and with it the word card or sentence clozes
+  the entry owns. Review-*log* records are deliberately kept: they are activity
+  history, and Statistics must not shrink because a word was tidied away. There
+  is no trash and no undo, which is why the dashboard requires a native
+  `window.confirm` naming the entry before it sends the request.
 - **Cross-boundary payloads get a type guard, not a cast.** A response from
   `browser.runtime.sendMessage` is untrusted input. `isReviewQueue` and
   `isReviewStatistics` must establish every field their view reads, because the
@@ -77,6 +109,22 @@ These are not style preferences. Breaking one is a defect.
   whatever credential a later phase adds. `restoreBackup` writes all four keys in
   one `setLocal` call so a quota failure cannot half-apply, and touches neither
   `aiCredential` nor any `dictionaryShard:` key.
+- **A capture source is an allowlist, and `sanitizeOccurrence` is the only gate.**
+  `source.ts` admits `http:`, `https:`, and `file:`; everything else — browser
+  UI schemes, `data:`, `blob:`, `view-source:`, `devtools:`, and whatever ships
+  next — blanks `sourceTitle`, `sourceUrl`, and `sourceDomain`. It was a
+  blocklist of five schemes, which stored every scheme nobody had thought of as
+  a citation. Do not reintroduce a per-path guard: every capture gesture reaches
+  storage through this one function. Parsing failure blanks the source and must
+  not throw — it used to, rejecting the whole capture. `surrounding` and
+  `capturedAt` survive every blanked path: study context is not source identity.
+- **Two predicates answer "is this URL linkable", deliberately.**
+  `isLinkableSource` (`source.ts`) governs a DOM `href` and excludes `file:`,
+  which Chrome refuses to navigate to from an extension page. `isSafeLinkUrl`
+  (`vault-export.ts`) governs a Markdown link target and is stricter: it
+  string-matches `^https?:\/\/` and rejects whitespace, which would break
+  Markdown's own syntax. Do not merge them or assume a fix to one covers the
+  other; each carries a comment pointing at the other.
 - **`zip.ts`, `vault-export.ts`, and `backup.ts` are pure.** No browser API, no
   clock read: they take `exportedAt`/`modifiedAt` as parameters.
   `tests/architecture.test.ts` enforces this.
@@ -133,7 +181,7 @@ not a style preference.
 the generated manifest, so do not add a `version` to `wxt.config.ts` — two
 sources of truth eventually disagree, and the one users see is the manifest.
 
-The project is pre-1.0 on purpose, currently **0.3.0**. It sat at `1.0.0` for a
+The project is pre-1.0 on purpose, currently **0.4.0**. It sat at `1.0.0` for a
 while only because that is what WXT's scaffolding writes; that number claimed a
 stable release which had never shipped. Bump the minor for a completed phase or
 a user-visible feature set, the patch for fixes, and leave `1.0.0` for the first
@@ -183,6 +231,8 @@ data; users convert a local file with `scripts/convert-kaikki.mjs` and import it
 | `entrypoints/popup/` | Compact capture actions. Owns no persistence. |
 | `src/lib/entry-store.ts` | Sole storage accessor and serialized mutation queue. |
 | `src/lib/srs.ts` | Sole FSRS owner. |
+| `src/lib/capture-service.ts` | Capture validation, word dedup, occurrence append. |
+| `src/lib/source.ts` | Capture-source scheme allowlist and link eligibility. |
 | `src/lib/dictionary.ts` | Dictionary parsing, validation, indexing, lookup. |
 | `src/lib/lemma.ts` | Regular bare-form derivation for lookup and capture dedup. |
 | `src/lib/cloze.ts` | Cloze geometry and span validation. |

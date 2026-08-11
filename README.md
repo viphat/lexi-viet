@@ -14,7 +14,7 @@ network, and dictionary data and speech are always local.
 
 ## Version
 
-The current version is **0.3.0**. It lives in one place, `package.json`, and WXT
+The current version is **0.4.0**. It lives in one place, `package.json`, and WXT
 copies it into the generated manifest, so the extension you load always reports
 the same number.
 
@@ -22,7 +22,21 @@ LexiViet is deliberately pre-1.0. Phases 1–5 are built, phase 6 is not, and
 nothing has been published to the Chrome Web Store — the `1.0.0` the project
 carried before this correction was WXT's scaffolding default, not a release.
 `1.0.0` is reserved for the first build that ships the full phase set. Releases
-are tagged `v<version>`, so this one is `v0.3.0`.
+are tagged `v<version>`, so this one is `v0.4.0`.
+
+### New in 0.4.0
+
+- **Inflected words find their dictionary entry.** A capture of `clozes` now
+  resolves to the headword `cloze` even when the dictionary harvested no plural
+  for it. See [Bare-form lookup](#bare-form-lookup).
+- **A capture only records a source it could send you back to.** Web pages and
+  local files are recorded; browser-internal pages, `data:` URIs, and developer
+  tooling are not. See [Capture sources](#capture-sources).
+- **Repeated captures of the same word in different forms fold into one entry**
+  instead of two, on the same derived bare form.
+
+0.4.0 adds no permission, no dependency, and no network request. Every change
+above runs locally against data already on your device.
 
 ## Prerequisites
 
@@ -87,6 +101,53 @@ https://openrouter.ai/*      https://translate.googleapis.com/*
 Every origin is fixed. There is no wildcard, because a provider origin always
 comes from an in-code registry and never from anything you type.
 
+## Capture sources
+
+Every capture records where its text came from, but a source is only worth
+recording when it is somewhere you could go back to. LexiViet stores the page
+title, URL, and domain for exactly three schemes:
+
+| Scheme | Stored | Shown as |
+| --- | --- | --- |
+| `https:`, `http:` | title, URL, domain | a link that opens in a new tab |
+| `file:` | title and path, no domain | plain text |
+| anything else | nothing | **No source URL** |
+
+A local `file://` document you opened in the browser — a downloaded article or
+PDF — is a genuine source, so it is recorded; it is shown as text rather than a
+link because Chrome refuses `file://` navigation from an extension page, and a
+link that silently does nothing is worse than a path you can read and copy.
+
+Everything else is not a source and is blanked: browser-internal pages, a whole
+document inlined into a `data:` URI, `blob:` URLs, `view-source:`, `devtools:`,
+and any scheme a future browser release adds. This is an allowlist, so a new
+browser-internal scheme is excluded by default rather than stored as a citation
+until someone notices.
+
+Two things do **not** change when the source is blanked. The capture still
+succeeds — a selection on a page like this is saved, not refused, and a tab URL
+that cannot be parsed at all no longer fails the capture. And `surrounding`, the
+sentence your selection sat in, is always kept: it is study context that feeds
+the review card and the AI prompt, not a claim about where the text came from. A
+word taken from a local PDF keeps its sentence and loses only a false citation.
+
+Entries saved before 0.4.0 are left alone. There is no migration, so an old
+stray `data:` source stays visible until you delete the entry.
+
+## Archiving and deleting an entry
+
+**Archive** takes an entry out of the active Collection and suspends its review
+cards; **Restore** brings both back. Nothing is lost, and an archived entry is
+still exported and still included in a backup.
+
+**Delete** removes an entry permanently, after a confirmation dialog naming the
+entry. It takes the entry's word card or sentence clozes with it, because those
+belong to the entry. Your review *history* is kept — the Statistics tab counts
+study activity you really did, and deleting a word later does not rewrite it.
+
+There is no trash and no undo. A deleted entry is recoverable only from a backup
+you took earlier.
+
 ## Local English-to-Vietnamese dictionaries
 
 LexiViet imports provider-neutral `lexiviet.dictionary` V1 JSON files from the
@@ -94,8 +155,48 @@ dashboard. Dictionary files stay on the user's device; the extension does not
 download dictionary data or send lookup text to a dictionary service.
 
 Lookup runs against the saved entry's own text, in this order: exact headword,
-then single-word base form, then per-component matches for a multi-word phrase,
-then no result. Imported definitions are always rendered as plain text.
+then base form — the dictionary's own inflection table first, then a bare form
+derived from the word's spelling — then per-component matches for a multi-word
+phrase, then no result. Imported definitions are always rendered as plain text.
+
+### Bare-form lookup
+
+A dictionary knows `cloze` but its harvested form list may not know `clozes`, so
+before 0.4.0 a perfectly ordinary plural reported "no dictionary match". When
+both direct paths miss, LexiViet now derives regular English bare forms from the
+spelling alone and accepts the first one that is a real headword in your
+dictionary:
+
+| You captured | Looked up as |
+| --- | --- |
+| `clozes`, `boxes`, `cities`, `movies` | `cloze`, `box`, `city`, `movie` |
+| `running`, `hoping`, `willing` | `run`, `hope`, `will` |
+| `noted`, `fixed`, `studied` | `note`, `fix`, `study` |
+
+The rules are regular morphology only. Irregular forms (`went`, `children`,
+`better`) stay the dictionary's job through its inflection table, where they are
+well covered, and derivational endings (`happiness`, `national`) and
+comparatives (`-er`, `-est`) are deliberately excluded — stripping `-er` turns
+`corner` into `corn` and `number` into `numb`.
+
+A derived match is labelled the same as a dictionary-supplied base form, because
+the headword shown was checked against your real dictionary either way. A
+candidate that is not a headword matches nothing, so a wrong guess is silent
+rather than misleading. The derived probe runs only after both direct lookups
+miss, so a word the dictionary already knows costs no extra work.
+
+Word text is never rewritten. The derived form is a lookup key; the Collection
+and the review card always show what you actually read.
+
+The same derivation folds duplicate captures. Capturing `clozes` after `cloze`
+adds a second occurrence to the one entry instead of creating a near-twin, and
+the entry keeps the text you captured first. Dedup gets one answer where lookup
+gets several, so where a form is genuinely ambiguous — `leaves` could be `leaf`
+or `leave` — dedup declines rather than guess, and you get two entries. A missed
+merge is harmless; merging two unrelated words is not.
+
+This runs with no dictionary at all, so a word dedups the same way before and
+after you import one.
 
 ### FVDP release gate
 
