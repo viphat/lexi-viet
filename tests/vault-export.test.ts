@@ -318,6 +318,17 @@ describe('buildVaultNotes', () => {
     expect(files.map((file) => file.path)).toContain('words/w9.md');
   });
 
+  // A WordEntry with occurrences: [] passes backup validation, so this
+  // fallback is reachable via a restored backup, not just a hypothetical.
+  it('falls back to an empty occurrence when a word has none, without throwing', () => {
+    const files = buildVaultNotes([word({ occurrences: [] })], exportedAt);
+    const note = noteFor(files, 'words/take-into-account.md');
+
+    expect(note).toContain('source: ""');
+    expect(note).toContain('domain: ""');
+    expect(note).not.toContain('## Ngữ cảnh');
+  });
+
   it('lists every word occurrence, newest first', () => {
     const note = noteFor(buildVaultNotes([word({
       occurrences: [

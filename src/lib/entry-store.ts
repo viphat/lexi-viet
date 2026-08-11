@@ -592,17 +592,22 @@ export function clearAiKey(): Promise<void> {
  * and the dictionary shards out of a backup: they are absent because nothing
  * asked for them. A denylist would leak whatever credential a later phase adds.
  */
-export async function readBackupSnapshot(): Promise<BackupSnapshot> {
-  const [entries, reviewLog, reviewSettings, aiSettings] = await Promise.all([
-    listEntries(),
-    listReviewLog(),
-    getReviewSettings(),
-    getAiSettings(),
-  ]);
+export function readBackupSnapshot(): Promise<BackupSnapshot> {
+  // Serialized through the same queue as every write: run outside it, these
+  // four reads could straddle a concurrent write and pair pre-write entries
+  // with a post-write review log.
+  return enqueue(async () => {
+    const [entries, reviewLog, reviewSettings, aiSettings] = await Promise.all([
+      listEntries(),
+      listReviewLog(),
+      getReviewSettings(),
+      getAiSettings(),
+    ]);
 
-  // Stamped here rather than in the dashboard: this module already reads the
-  // clock, and the panel must not start.
-  return { entries, reviewLog, reviewSettings, aiSettings, exportedAt: Date.now() };
+    // Stamped here rather than in the dashboard: this module already reads the
+    // clock, and the panel must not start.
+    return { entries, reviewLog, reviewSettings, aiSettings, exportedAt: Date.now() };
+  });
 }
 
 /**

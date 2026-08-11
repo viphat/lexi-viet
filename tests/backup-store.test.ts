@@ -15,6 +15,7 @@ import {
 } from '../src/lib/entry-store';
 import { backupFormat, backupVersion, type BackupDocument } from '../src/shared/backup';
 import type { WordEntry } from '../src/shared/model';
+import { reviewLogLimit, type ReviewLogRecord } from '../src/shared/review';
 
 const validImportText = JSON.stringify({
   format: 'lexiviet.dictionary',
@@ -94,6 +95,27 @@ describe('readBackupSnapshot', () => {
     expect(serialized).not.toContain('dictionaryShard');
     expect(serialized).not.toContain('chạy');
   });
+
+  // Its four reads must run through the same queue as every write. Reading
+  // outside the queue would let a snapshot pair pre-write entries with a
+  // post-write review log — or, as here, with entries a concurrent write
+  // hadn't landed yet.
+  it('is serialized with a concurrent write, never reading a mid-write state', async () => {
+    let releaseWrite: () => void = () => {};
+    const gate = new Promise<void>((resolve) => { releaseWrite = resolve; });
+
+    const writePromise = mutateEntries(async (entries) => {
+      await gate;
+      entries.push(word('during-write'));
+    });
+
+    const snapshotPromise = readBackupSnapshot();
+    releaseWrite();
+    await writePromise;
+    const snapshot = await snapshotPromise;
+
+    expect(snapshot.entries.map((entry) => entry.id)).toEqual(['during-write']);
+  });
 });
 
 describe('restoreBackup', () => {
@@ -120,6 +142,26 @@ describe('restoreBackup', () => {
     expect(set).toHaveBeenCalledTimes(1);
     expect(Object.keys(set.mock.calls[0][0] as Record<string, unknown>).sort())
       .toEqual(['aiSettings', 'entries', 'reviewLog', 'reviewSettings']);
+  });
+
+  // The one stated requirement with, before this test, zero coverage on the
+  // write path: a review log over the limit is sliced before it ever reaches
+  // storage, keeping the newest records.
+  it('trims a review log over the limit when writing, keeping the newest records', async () => {
+    const overflowLog: ReviewLogRecord[] = Array.from(
+      { length: reviewLogLimit + 1 },
+      (_unused, index) => ({
+        entryId: `w${index}`, cardKind: 'word', grade: 'good',
+        reviewedAt: index, previousState: 'new', elapsedDays: 0, scheduledDays: 1,
+      }),
+    );
+
+    await restoreBackup({ ...document([word('restored')]), reviewLog: overflowLog });
+
+    const stored = await listReviewLog();
+    expect(stored).toHaveLength(reviewLogLimit);
+    expect(stored[0].entryId).toBe('w1');
+    expect(stored.at(-1)?.entryId).toBe(`w${reviewLogLimit}`);
   });
 
   it('leaves a configured key and an imported dictionary untouched', async () => {
