@@ -31,6 +31,9 @@ after both existing paths miss.
   round, so a hit on the fast path costs nothing new.
 - Replace the stored `WordEntry.normalized` dedup key with a key derived from
   `entry.text` at capture time, so `cloze` and `clozes` fold into one entry.
+- Stop `backup.ts` requiring and emitting `normalized`, so backups written
+  before and after the change both restore. A single unparseable entry rejects
+  the whole document, so this is not optional.
 
 ## Non-goals
 
@@ -84,12 +87,20 @@ fires and the candidate list is bounded at three without an artificial cap.
 
 | Ending | `dedupLemma` | `lemmaCandidates` |
 | --- | --- | --- |
-| `-ies` | stem ≥ 2 chars → `+y` (`cities`→`city`); stem = 1 char → `+ie` (`ties`→`tie`) | same |
+| `-ies` | stem ≥ 2 chars → `+y` (`cities`→`city`); stem = 1 char → `+ie` (`ties`→`tie`) | stem ≥ 2 chars → both `+y` and `+ie` (`cities`→`['city','citie']`, `movies`→`['movy','movie']`); stem = 1 char → `+ie` only (`ties`→`['tie']`) |
 | `-xes`, `-ches`, `-shes`, `-sses`, `-zzes` | strip `es` (`boxes`→`box`, `glasses`→`glass`) | same |
 | `-ses`, `-zes` (single `s`/`z`) | strip `s`, keeping the `e` (`clozes`→`cloze`) | also the strip-`es` form (`cloz`) |
 | `-s` | strip `s` | same |
-| `-ing` | *declines* | `[stem, undouble(stem), stem+"e"]`, stem ≥ 3 |
-| `-ed` | *declines* | `-ied`→`+y`; else `[stem, undouble(stem), stem+"e"]`, stem ≥ 3 |
+| `-ing` | *declines* | stem ≥ 3; `[stem+"e", stem]` when the stem is an undoubled CVC (`hoping`→`['hope','hop']`), else `[stem, undouble(stem), stem+"e"]` |
+| `-ed` | *declines* | `-ied`→`+y`; else stem ≥ 3; `[stem+"e", stem]` when the stem is an undoubled CVC (`noted`→`['note','not']`), else `[stem, undouble(stem), stem+"e"]` |
+
+`-ies` has two legitimate sources — consonant + `y` → `ies` (`city`→`cities`)
+and `-ie` + `s` (`movie`→`movies`) — the same shape of ambiguity the
+`-ses`/`-zes` row already handles by offering both readings. `dedupLemma` still
+picks one, because dedup has no dictionary to arbitrate; `lemmaCandidates`
+offers both whenever a second reading exists, so `movies`, `cookies`, and
+`cities` all carry their unabbreviated form as a candidate, where before only
+the `+y` reading was ever offered and `movie` could never be found.
 
 `-ing` and `-ed` decline for dedup because consonant doubling has no
 single right answer without a dictionary:
@@ -99,8 +110,21 @@ running -> strip "ing" -> "runn" -> undouble -> "run"   correct
 willing -> strip "ing" -> "will" -> undouble -> "wil"   wrong
 ```
 
-Candidate order is `[stem, undouble(stem), stem+"e"]` and the first headword hit
-wins, which resolves both: `willing` hits on `will` at position 1, `running`
+For `lemmaCandidates`, the order is not fixed at `[stem, undouble(stem),
+stem+"e"]`; it depends on the shape of the stem. English normally doubles a
+final single consonant after a single vowel before adding a suffix
+(`stop`→`stopped`), so an **undoubled** consonant-vowel-consonant stem
+(`hop`, `not`, `rid`, `mak`) is far more often a verb that dropped a trailing
+`e` (`hope`→`hoping`, `note`→`noted`, `ride`→`riding`, `make`→`making`) than
+one whose final consonant simply failed to double. For those stems the order
+swaps to `[stem+"e", stem]`, dropped-e reading first. `w`, `x`, and `y` are
+excluded from this check because English never doubles them, so `fixed`,
+`showed`, and `played` still lead with the bare stem (`fix`, `show`, `play`),
+not an invented `fixe`/`showe`/`playe`.
+
+Everywhere else — a doubled or multi-consonant stem — the order stays `[stem,
+undouble(stem), stem+"e"]` and the first headword hit wins, which resolves
+both of the cases above: `willing` hits on `will` at position 1, `running`
 misses `runn` and hits `run` at position 2.
 
 **The `-ses`/`-zes` row is a deliberate coin flip.** `houses`→`house` and
@@ -227,10 +251,20 @@ fixture is updated by hand.
   `butter`→`butt`. Meanwhile genuine comparatives occur on high-frequency
   adjectives, exactly where Kaikki's `forms` is already rich. High false-positive
   rate, low marginal coverage.
-- **`hoping` resolves to `hop`, not `hope`.** Both are headwords, so validating
-  against the dictionary cannot separate them, and candidate order decides. This
-  class of collision is accepted rather than solved; solving it needs
-  frequency data or part-of-speech context, neither of which the index carries.
+- **The CVC heuristic resolves the dropped-e-vs-bare-stem class, but it is a
+  heuristic, not knowledge.** `hoping` now resolves to `hope`, `noted` to
+  `note`, and `riding` to `ride`: an undoubled consonant-vowel-consonant stem
+  (`hop`, `not`, `rid`) is ordered ahead of the bare stem because English
+  doubles a final single consonant after a single vowel by default, so an
+  undoubled CVC form is normally evidence of a dropped `e`, not a failed
+  doubling. That is a probability, not a certainty. Dictionary validation only
+  eliminates a candidate that is not a headword at all; it cannot choose
+  between two real ones. A stem where the bare reading is actually correct,
+  but both the stem and its `e`-suffixed spelling happen to be real headwords,
+  would still be misordered. No such case is currently known among common
+  English verbs — single-syllable CVC verbs are structurally protected,
+  because English doubles them when the bare stem is what's intended — but the
+  heuristic narrows this class of collision, it does not prove it empty.
 - **`buses` derives the dedup key `buse`.** Wrong, and deliberately tolerated:
   it collides with nothing, so the entry simply fails to merge. Lookup still
   finds `bus`, because `bus` is among the candidates it receives.

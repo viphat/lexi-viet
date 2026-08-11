@@ -27,8 +27,8 @@ These are not style preferences. Breaking one is a defect.
   `Card` (snake_case, `Date`, numeric enum) and the JSON-safe persisted
   `ReviewCard` (epoch ms, lowercase string state) that survives storage.
 - **Modules that don't read the clock take `now: number`.** `tokenize.ts`, `cloze.ts`,
-  `srs.ts`, `review-queue.ts`, `translate.ts`, and `ai.ts` never call `Date.now()`. The
-  first four are pure; the last two perform network I/O. The clock is read only in
+  `lemma.ts`, `srs.ts`, `review-queue.ts`, `translate.ts`, and `ai.ts` never call `Date.now()`. The
+  first five are pure; the last two perform network I/O. The clock is read only in
   background-side code: `entrypoints/background.ts`, `entry-store.ts`,
   `capture-service.ts`, and `source.ts`. This is what makes local-midnight and
   streak behavior deterministically testable.
@@ -184,6 +184,7 @@ data; users convert a local file with `scripts/convert-kaikki.mjs` and import it
 | `src/lib/entry-store.ts` | Sole storage accessor and serialized mutation queue. |
 | `src/lib/srs.ts` | Sole FSRS owner. |
 | `src/lib/dictionary.ts` | Dictionary parsing, validation, indexing, lookup. |
+| `src/lib/lemma.ts` | Regular bare-form derivation for lookup and capture dedup. |
 | `src/lib/cloze.ts` | Cloze geometry and span validation. |
 | `src/lib/review-queue.ts` | Queue assembly, new-card allowance, statistics. |
 | `src/lib/tokenize.ts` | Deterministic sentence tokenization. |
