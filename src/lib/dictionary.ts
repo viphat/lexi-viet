@@ -14,6 +14,7 @@ import type {
   ShardedDictionary,
 } from '../shared/dictionary';
 import { ipaLabels, maxIpaLength } from '../shared/dictionary';
+import { lemmaCandidates } from './lemma';
 import { normalizeWordPhrase } from './normalize';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -260,6 +261,27 @@ export function dictionaryLookupKeys(text: string): string[] {
   return [...keys];
 }
 
+/**
+ * The derived keys `lookupDictionary` can probe once the direct keys miss.
+ * Separate from `dictionaryLookupKeys` because a sharded caller reads these
+ * only on the miss path — the fast path must not pay for them. Their union is
+ * still every key the lookup can touch, which is what keeps a sliced index
+ * answering identically to a whole one.
+ */
+export function dictionaryLemmaKeys(text: string): string[] {
+  const trimmed = text.trim();
+  if (trimmed.length === 0) return [];
+
+  const keys = new Set<string>(lemmaCandidates(trimmed));
+  const components = trimmed.split(/\s+/);
+  if (components.length > 1) {
+    for (const component of components) {
+      for (const candidate of lemmaCandidates(component)) keys.add(candidate);
+    }
+  }
+  return [...keys];
+}
+
 function readOwn<T>(record: Record<string, T>, key: string): T | undefined {
   return Object.prototype.hasOwnProperty.call(record, key) ? record[key] : undefined;
 }
@@ -271,6 +293,21 @@ function findEntry(index: ActiveDictionary, key: string): DictionaryEntry | unde
 function findInflectedEntry(index: ActiveDictionary, key: string): DictionaryEntry | undefined {
   const headwordKey = readOwn(index.inflections, key);
   return headwordKey === undefined ? undefined : findEntry(index, headwordKey);
+}
+
+/**
+ * The third probe, tried only when the surface form is neither a headword nor a
+ * known inflection. Candidates are matched against headwords only: a bare form
+ * should be a headword, and the restriction halves the shard reads a sliced
+ * caller performs. The first candidate that hits wins, so candidate order
+ * carries the disambiguation.
+ */
+function findDerivedEntry(index: ActiveDictionary, key: string): DictionaryEntry | undefined {
+  for (const candidate of lemmaCandidates(key)) {
+    const entry = findEntry(index, candidate);
+    if (entry) return entry;
+  }
+  return undefined;
 }
 
 /**
@@ -297,7 +334,8 @@ export function lookupDictionary(index: ActiveDictionary, text: string): Diction
 
   const components = text.trim().length === 0 ? [] : text.trim().split(/\s+/);
   if (components.length === 1) {
-    const baseEntry = findInflectedEntry(index, normalizedText);
+    const baseEntry = findInflectedEntry(index, normalizedText)
+      ?? findDerivedEntry(index, normalizedText);
     if (baseEntry) {
       return {
         kind: 'base-form',
@@ -325,7 +363,8 @@ export function lookupDictionary(index: ActiveDictionary, text: string): Diction
         continue;
       }
 
-      const baseEntry = findInflectedEntry(index, componentKey);
+      const baseEntry = findInflectedEntry(index, componentKey)
+        ?? findDerivedEntry(index, componentKey);
       if (baseEntry) {
         matches.push({
           kind: 'component-base-form',
@@ -373,9 +412,10 @@ function preferredIpa(ipa: DictionaryIpa[]): DictionaryIpa | undefined {
  * component matches were never computed. Probing the components here also makes
  * an inflected component resolve through to its base form's transcription.
  *
- * Every key probed below is already in `dictionaryLookupKeys(text)`, so a
- * sliced index answers identically to a whole one. Adding a probe here without
- * adding the key there would start missing matches on a slice.
+ * Every key probed below is already in `dictionaryLookupKeys(text)` or
+ * `dictionaryLemmaKeys(text)`, so a sliced index answers identically to a whole
+ * one. Adding a probe here without adding the key there would start missing
+ * matches on a slice.
  */
 export function lookupIpa(index: ActiveDictionary, text: string): {
   headwordIpa: DictionaryIpa[];
