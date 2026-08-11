@@ -2,11 +2,12 @@ import { act, cleanup, render, screen, waitFor, within } from '@testing-library/
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DashboardApp } from '../entrypoints/dashboard/App';
+import type { Occurrence } from '../src/shared/model';
 
 const wordEntry = {
   id: 'w1', kind: 'word' as const, text: 'running account',
   normalized: 'running account', note: '', tags: ['work'],
-  occurrences: [], status: 'inbox' as const, createdAt: 1, updatedAt: 1,
+  occurrences: [] as Occurrence[], status: 'inbox' as const, createdAt: 1, updatedAt: 1,
 };
 
 const secondWordEntry = {
@@ -94,6 +95,24 @@ const sentenceEntry = {
   source: {
     sourceTitle: '', sourceUrl: '', sourceDomain: '', surrounding: '', capturedAt: 1,
   },
+};
+
+const capture = (sourceUrl: string, sourceDomain: string): Occurrence => ({
+  sourceTitle: 'Guide', sourceUrl, sourceDomain,
+  surrounding: 'A running account of the day.', capturedAt: 1,
+});
+
+const webSourceEntry = {
+  ...wordEntry,
+  id: 'w-web',
+  occurrences: [capture('https://example.com/a', 'example.com')],
+};
+
+// A `file://` source has no host, which is why `sourceDomain` is empty here.
+const fileSourceEntry = {
+  ...wordEntry,
+  id: 'w-file',
+  occurrences: [capture('file:///Users/reader/Documents/Guide.pdf', '')],
 };
 
 const importedStatus = {
@@ -223,6 +242,32 @@ describe('DashboardApp', () => {
     expect(sendMessage).toHaveBeenCalledWith({
       type: 'patch-entry', input: { id: 'w1', status: 'archived' },
     });
+  });
+
+  // The first entry is selected on load, so the Source section of the detail
+  // pane is rendered without any clicking.
+  it('links an http source', async () => {
+    installBasicRuntime({ entries: [webSourceEntry] });
+    render(<DashboardApp />);
+
+    await results().findByText('running account');
+
+    const link = within(screen.getByRole('region', { name: 'Source' }))
+      .getByRole('link', { name: 'https://example.com/a' });
+    expect(link.getAttribute('href')).toBe('https://example.com/a');
+  });
+
+  // Chrome refuses `file://` navigation from an extension page, so a link here
+  // would look clickable and do nothing.
+  it('shows a local file source as text rather than a dead link', async () => {
+    installBasicRuntime({ entries: [fileSourceEntry] });
+    render(<DashboardApp />);
+
+    await results().findByText('running account');
+
+    const source = within(screen.getByRole('region', { name: 'Source' }));
+    expect(source.getByText('file:///Users/reader/Documents/Guide.pdf')).toBeTruthy();
+    expect(source.queryByRole('link')).toBeNull();
   });
 
   it('cancels permanent deletion without sending a request', async () => {

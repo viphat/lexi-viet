@@ -8,7 +8,10 @@ import type { Occurrence, RawCaptureSource } from '../shared/model';
  * was stored as a citation — a `chrome-search://` URL, or an entire document
  * inlined into a `data:` URI.
  */
-const sourceSchemes = new Set(['http:', 'https:', 'file:']);
+const linkSchemes = new Set(['http:', 'https:']);
+// A file the learner opened in the browser is a real source, even though it is
+// not one a link can reach — see `isLinkableSource`.
+const sourceSchemes = new Set([...linkSchemes, 'file:']);
 
 function parseUrl(url: string): URL | null {
   try {
@@ -34,4 +37,14 @@ export function sanitizeOccurrence(input: RawCaptureSource): Occurrence {
     surrounding: input.surrounding.trim(),
     capturedAt: Date.now(),
   };
+}
+
+/**
+ * Whether a stored `sourceUrl` can be offered as a link. A `file://` path is
+ * worth recording but Chrome refuses to navigate to it from an extension page,
+ * so linking it produces a link that silently does nothing when clicked.
+ */
+export function isLinkableSource(url: string): boolean {
+  const parsed = parseUrl(url);
+  return parsed !== null && linkSchemes.has(parsed.protocol);
 }

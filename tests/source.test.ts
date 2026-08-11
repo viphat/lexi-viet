@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { sanitizeOccurrence } from '../src/lib/source';
+import { isLinkableSource, sanitizeOccurrence } from '../src/lib/source';
 
 const surrounding = 'A running account of the day.';
 
@@ -108,5 +108,36 @@ describe('sanitizeOccurrence', () => {
       sourceDomain: '',
       surrounding,
     });
+  });
+
+  // `new URL('https://example.com').href` is `'https://example.com/'` — a
+  // trailing slash `new URL` appends — while `input.url` has none. Both other
+  // URL fixtures in this file have a path, so `href === input.url` for each of
+  // them; this is the one case that would catch a regression back to
+  // `source.href`.
+  it('stores the caller-supplied URL verbatim, not the normalized href', () => {
+    const occurrence = sanitizeOccurrence({
+      title: 'Bare origin',
+      url: 'https://example.com',
+      surrounding,
+    });
+
+    expect(occurrence.sourceUrl).toBe('https://example.com');
+  });
+});
+
+describe('isLinkableSource', () => {
+  // `file:` is the whole reason this is a separate question from "is it a
+  // source": it is stored, and it must not be offered as a link.
+  it.each([
+    ['https://example.com/a', true],
+    ['http://example.com/a', true],
+    ['file:///Users/reader/Documents/Guide.pdf', false],
+    ['data:text/html,<p>hi</p>', false],
+    ['chrome://newtab/', false],
+    ['not a url', false],
+    ['', false],
+  ])('rates %s as linkable: %s', (url, linkable) => {
+    expect(isLinkableSource(url)).toBe(linkable);
   });
 });

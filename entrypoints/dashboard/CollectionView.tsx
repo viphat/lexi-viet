@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { browser } from 'wxt/browser';
+import { isLinkableSource } from '../../src/lib/source';
 import type {
   DictionaryLookupResult,
   DictionaryLookupRuntimeResult,
@@ -103,6 +104,18 @@ function filterSummary(
   return parts.length > 0 ? parts.join(' · ') : 'All entries';
 }
 
+/**
+ * Three cases, not two: a linkable page, a source that is recorded but cannot
+ * be linked (a `file://` path — Chrome refuses that navigation from an
+ * extension page), and no source at all.
+ */
+function SourceLocation({ url }: { url: string }) {
+  if (!url) return <span>No source URL</span>;
+  if (!isLinkableSource(url)) return <span className="source-path">{url}</span>;
+
+  return <a href={url} target="_blank" rel="noreferrer">{url}</a>;
+}
+
 function SourceList({ entry }: { entry: Entry }) {
   const sources = entry.kind === 'word' ? entry.occurrences : [entry.source];
 
@@ -115,11 +128,7 @@ function SourceList({ entry }: { entry: Entry }) {
       {sources.map((source, index) => (
         <li key={`${source.capturedAt}-${index}`}>
           <strong>{source.sourceTitle || 'Untitled page'}</strong>
-          {source.sourceUrl ? (
-            <a href={source.sourceUrl} target="_blank" rel="noreferrer">
-              {source.sourceUrl}
-            </a>
-          ) : <span>No source URL</span>}
+          <SourceLocation url={source.sourceUrl} />
           {source.sourceDomain && <span>{source.sourceDomain}</span>}
           {source.surrounding && <blockquote>{source.surrounding}</blockquote>}
         </li>
