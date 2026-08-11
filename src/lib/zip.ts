@@ -112,6 +112,13 @@ export function buildZip(files: ZipFile[]): ZipBuildResult {
     return { nameBytes, body, crc: crc32(body), ...dosDateTime(file.modifiedAt) };
   });
 
+  // The name-length field below is 16-bit. `DataView.setUint16` truncates
+  // modulo 2^16 rather than throwing, which would silently corrupt the
+  // central-directory offset chain for every entry after this one.
+  if (records.some((record) => record.nameBytes.length > 0xffff)) {
+    return { ok: false, code: 'EXPORT_TOO_LARGE' };
+  }
+
   const total = records.reduce(
     (sum, record) =>
       sum

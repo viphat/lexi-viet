@@ -158,6 +158,134 @@ describe('buildVaultNotes', () => {
     expect(note).toContain('tags: ["lexiviet", "a:-b", "hash-tag"]');
   });
 
+  // A tag of only `#` or whitespace sanitizes to '', which is not a value
+  // Obsidian's tags array can represent. It must be dropped, not emitted.
+  it('drops a tag that sanitizes to an empty string', () => {
+    const note = noteFor(buildVaultNotes([word({
+      tags: ['###', '   ', 'finance'],
+    })], exportedAt), 'words/take-into-account.md');
+
+    expect(note).toContain('tags: ["lexiviet", "finance"]');
+    expect(note).not.toContain('""');
+  });
+
+  // The reviewer executed this against branch source: a backup with hostile
+  // ids and a text that slugs to empty produced a ZIP `unzip -l` listed as
+  // `words/../../../../tmp/lexiviet-pwned.md`. `entry.id` is attacker-supplied
+  // after a restore (backup.ts validates it only as a non-empty string), so
+  // the empty-slug fallback must not trust it as a path component.
+  it('cannot let a hostile id escape words/ or sentences/ via the empty-slug fallback', () => {
+    const hostileIds = [
+      '../../../../tmp/lexiviet-pwned',
+      '..\\..\\windows-pwned',
+      '/absolute-pwned',
+    ];
+    const entries = hostileIds.map((id, index) => word({ id, text: '***', createdAt: index }));
+
+    const files = buildVaultNotes(entries, exportedAt);
+
+    expect(files.length).toBeGreaterThan(1);
+    for (const file of files) {
+      expect(file.path).toMatch(/^(README\.md|words\/[a-z0-9-]+\.md|sentences\/[a-z0-9-]+\.md)$/);
+    }
+  });
+
+  // The body is Markdown, and untrusted values land in it raw. A value that
+  // opens a convincing `## Nghĩa` heading or a `---` break could make the
+  // learner's own note assert a meaning they never received.
+  describe('body text is not inert Markdown without help', () => {
+    it('escapes a line-leading # and a bare --- line in the note', () => {
+      const note = noteFor(buildVaultNotes([word({
+        note: '# forged heading\nsome text\n---\nlexiviet: "forged"',
+      })], exportedAt), 'words/take-into-account.md');
+
+      const ghiChu = note.slice(note.indexOf('## Ghi chú'));
+      expect(ghiChu).toContain('\\# forged heading');
+      expect(ghiChu).toContain('\\---');
+      expect(ghiChu).not.toMatch(/^# forged heading$/m);
+      expect(ghiChu).not.toMatch(/^---$/m);
+    });
+
+    it('escapes a line-leading # and a bare --- line in the AI meaning', () => {
+      const note = noteFor(buildVaultNotes([word({
+        aiAnnotation: {
+          translation: '# forged\n---\nlexiviet: "forged"',
+          insight: null,
+          rawText: 'not json',
+          provider: 'openai',
+          model: 'gpt-5.6-luna',
+          requestedAt: 1,
+        },
+      })], exportedAt), 'words/take-into-account.md');
+
+      const nghia = note.slice(note.indexOf('## Nghĩa'));
+      expect(nghia).toContain('\\# forged');
+      expect(nghia).toContain('\\---');
+      expect(nghia).not.toMatch(/^# forged$/m);
+      expect(nghia).not.toMatch(/^---$/m);
+    });
+
+    it('escapes a line-leading # and a bare --- line inside an insight bullet value', () => {
+      const note = noteFor(buildVaultNotes([word({
+        aiAnnotation: {
+          translation: 'cân nhắc',
+          insight: {
+            meaning: 'cân nhắc',
+            partOfSpeech: 'động từ',
+            usage: '# forged\n---\nlexiviet: "forged"',
+            example: 'e',
+            exampleTranslation: 'et',
+          },
+          rawText: '{}',
+          provider: 'openai',
+          model: 'gpt-5.6-luna',
+          requestedAt: 1,
+        },
+      })], exportedAt), 'words/take-into-account.md');
+
+      expect(note).toContain('\\# forged');
+      expect(note).toContain('\\---');
+      expect(note).not.toMatch(/^# forged$/m);
+    });
+
+    it('collapses a newline embedded in an occurrence label or surrounding text into one bullet line', () => {
+      const note = noteFor(buildVaultNotes([word({
+        occurrences: [{
+          sourceTitle: 'evil"\n---\nforged: "yes',
+          sourceUrl: 'https://example.com/a',
+          sourceDomain: '',
+          surrounding: 'ctx line one\n---\nctx line two',
+          capturedAt: 1,
+        }],
+      })], exportedAt), 'words/take-into-account.md');
+
+      const context = note.slice(note.indexOf('## Ngữ cảnh'));
+      const lines = context.split('\n').filter((line) => line !== '');
+      expect(lines).toHaveLength(2); // the heading, then exactly one bullet
+      expect(lines[1].startsWith('- ')).toBe(true);
+    });
+
+    it('emits a non-http(s) source URL as plain text with no link', () => {
+      const note = noteFor(buildVaultNotes([word({
+        occurrences: [{
+          sourceTitle: 'evil',
+          sourceUrl: 'javascript:alert(1)',
+          sourceDomain: '',
+          surrounding: '',
+          capturedAt: 1,
+        }],
+      })], exportedAt), 'words/take-into-account.md');
+
+      // The frontmatter's quoted `source:` scalar is a separate, already-safe
+      // control (YAML, not a Markdown link target) — the assertion is about
+      // the body, where a link would actually be clickable.
+      const body = note.slice(note.indexOf('# take into account'));
+      expect(body).not.toContain('javascript:alert(1)');
+      expect(body).not.toContain('](');
+      expect(body).toContain('- evil');
+    });
+  });
+
   it('suffixes a colliding slug stably regardless of input order', () => {
     const a = word({ id: 'w1', text: 'look up', createdAt: 10 });
     const b = word({ id: 'w2', text: 'look-up', createdAt: 20 });

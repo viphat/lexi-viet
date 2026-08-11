@@ -36,8 +36,48 @@ export function quoteYaml(value: string): string {
 }
 
 /** Obsidian tags cannot contain whitespace, and a leading # is the sigil. */
-function tagValue(tag: string): string {
-  return quoteYaml(tag.replace(/^#+/, '').trim().replace(/\s+/g, '-'));
+function sanitizeTag(tag: string): string {
+  return tag.replace(/^#+/, '').trim().replace(/\s+/g, '-');
+}
+
+/**
+ * A bullet is a one-line construct. Collapsing whitespace turns an embedded
+ * newline into a space instead of letting it start a new — potentially
+ * structural — line beneath the bullet.
+ */
+function singleLine(value: string): string {
+  return value.replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Neutralizes the two constructs that turn an untrusted body line into
+ * document structure: a line-leading `#` (a heading) and a line consisting
+ * only of `---` (a thematic break, or — immediately under the frontmatter —
+ * a second frontmatter block). Only line-leading occurrences are touched:
+ * this is a targeted control, not a general Markdown escaper, and escaping
+ * more than this would make ordinary notes unreadable.
+ */
+function escapeBodyMarkdown(value: string): string {
+  return value
+    .split('\n')
+    .map((line) => (
+      line.trim() === '---'
+        ? line.replace('---', '\\---')
+        : line.replace(/^(\s*)#/, '$1\\#')
+    ))
+    .join('\n');
+}
+
+/**
+ * Only http(s) is safe to embed as a Markdown link target: any other scheme
+ * (`javascript:`, `data:`, a restored value with no scheme at all, …) can
+ * execute or render in ways a plain-text label cannot. A target containing
+ * whitespace is rejected too — a well-formed URL never contains raw
+ * whitespace, and accepting one would let a newline inside `(...)` break the
+ * link syntax and reintroduce the same structural-injection risk.
+ */
+function isSafeLinkUrl(url: string): boolean {
+  return /^https?:\/\//i.test(url) && !/\s/.test(url);
 }
 
 export function formatDate(epochMs: number): string {
@@ -59,7 +99,14 @@ function primaryOccurrence(entry: Entry): Occurrence {
 
 function frontmatter(entry: Entry): string {
   const source = primaryOccurrence(entry);
-  const tags = ['lexiviet', ...entry.tags].map(tagValue).join(', ');
+  // A tag made only of `#` or whitespace sanitizes to '' — dropped rather than
+  // emitted, so the tags array never carries an empty string an Obsidian tag
+  // cannot represent anyway.
+  const tags = ['lexiviet', ...entry.tags]
+    .map(sanitizeTag)
+    .filter((tag) => tag !== '')
+    .map(quoteYaml)
+    .join(', ');
   const lines = [
     `lexiviet: ${quoteYaml(entry.kind)}`,
     `tags: [${tags}]`,
@@ -95,10 +142,10 @@ function insightBullets(entry: Entry): string {
   if (!insight) return '';
 
   return [
-    insight.partOfSpeech && `- Từ loại: ${insight.partOfSpeech}`,
-    insight.usage && `- Cách dùng: ${insight.usage}`,
-    insight.example && `- Ví dụ: ${insight.example}`,
-    insight.exampleTranslation && `- Dịch ví dụ: ${insight.exampleTranslation}`,
+    insight.partOfSpeech && `- Từ loại: ${escapeBodyMarkdown(insight.partOfSpeech)}`,
+    insight.usage && `- Cách dùng: ${escapeBodyMarkdown(insight.usage)}`,
+    insight.example && `- Ví dụ: ${escapeBodyMarkdown(insight.example)}`,
+    insight.exampleTranslation && `- Dịch ví dụ: ${escapeBodyMarkdown(insight.exampleTranslation)}`,
   ].filter(Boolean).join('\n');
 }
 
@@ -109,13 +156,14 @@ function contextBullets(entry: Entry): string {
 
   return occurrences
     .map((occurrence) => {
-      const label = occurrence.sourceDomain || occurrence.sourceTitle || 'source';
-      const link = occurrence.sourceUrl === ''
-        ? label
-        : `[${label}](${occurrence.sourceUrl})`;
-      return occurrence.surrounding === ''
+      const label = singleLine(occurrence.sourceDomain || occurrence.sourceTitle || 'source');
+      const link = isSafeLinkUrl(occurrence.sourceUrl)
+        ? `[${label}](${occurrence.sourceUrl})`
+        : label;
+      const surrounding = singleLine(occurrence.surrounding);
+      return surrounding === ''
         ? `- ${link}`
-        : `- ${link} — ${occurrence.surrounding}`;
+        : `- ${link} — ${surrounding}`;
     })
     .join('\n');
 }
@@ -129,7 +177,7 @@ function clozeBullets(entry: SentenceEntry): string {
 }
 
 function noteBody(entry: Entry): string {
-  const meaning = meaningOf(entry);
+  const meaning = escapeBodyMarkdown(meaningOf(entry));
   const bullets = insightBullets(entry);
 
   return [
@@ -139,7 +187,7 @@ function noteBody(entry: Entry): string {
     ...section('Phiên âm', entry.aiAnnotation?.insight?.ipa ?? ''),
     ...(entry.kind === 'sentence' ? section('Chỗ trống', clozeBullets(entry)) : []),
     ...section('Ngữ cảnh', contextBullets(entry)),
-    ...section('Ghi chú', entry.note),
+    ...section('Ghi chú', escapeBodyMarkdown(entry.note)),
   ].join('\n\n').concat('\n');
 }
 
@@ -184,7 +232,10 @@ export function buildVaultNotes(entries: Entry[], exportedAt: number): ZipFile[]
   const taken = new Set<string>();
   const notes: ZipFile[] = ordered.map((entry) => {
     const folder = entry.kind === 'word' ? 'words' : 'sentences';
-    const base = slugify(entry.text) || entry.id;
+    // `entry.id` is attacker-supplied after a restore (backup.ts validates it
+    // only as a non-empty string), so it must go through the same character
+    // class as the text slug rather than being trusted as a path component.
+    const base = slugify(entry.text) || slugify(entry.id) || 'entry';
 
     // The suffix is appended after truncation: truncating it away would defeat
     // the only thing it is there to do.

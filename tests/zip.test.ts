@@ -70,6 +70,17 @@ describe('buildZip', () => {
 
     expect(buildZip(files)).toEqual({ ok: false, code: 'EXPORT_TOO_LARGE' });
   });
+
+  // The name-length field `u16` writes is 16-bit and DataView.setUint16
+  // truncates modulo 2^16 rather than throwing. An unbounded name (reachable
+  // once C1's empty-slug fallback can carry an attacker-controlled id) would
+  // otherwise silently corrupt the central-directory offset chain for the
+  // whole archive, not just the one oversized entry.
+  it('refuses a file name whose UTF-8 byte length overflows the 16-bit name field', () => {
+    const files = [{ path: `${'a'.repeat(70_000)}.md`, text: 'x' }];
+
+    expect(buildZip(files)).toEqual({ ok: false, code: 'EXPORT_TOO_LARGE' });
+  });
 });
 
 import { execFileSync } from 'node:child_process';
