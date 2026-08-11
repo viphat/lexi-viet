@@ -333,7 +333,10 @@ Append to `tests/dictionary.test.ts`, inside the existing `describe('dictionary 
       source: { name: 'Test', attribution: 'Test attribution', license: 'Test licence' },
       entries: [
         { headword: 'axis', inflections: ['axes'], senses: [{ meanings: ['trục'] }] },
-        { headword: 'axe', senses: [{ meanings: ['rìu'] }] },
+        // `axes` derives to `ax`, so this headword is what the third probe would
+        // find. Without it the test passes even if the probes ran in the wrong
+        // order, because the derived path would return nothing either way.
+        { headword: 'ax', senses: [{ meanings: ['rìu'] }] },
       ],
     }));
     if (!parsed.ok) throw new Error('fixture failed to parse');
@@ -372,6 +375,38 @@ import {
   buildDictionaryIndex, dictionaryLemmaKeys, lookupDictionary, lookupIpa, parseDictionaryDocument,
 } from '../src/lib/dictionary';
 ```
+
+Then extend the slice-parity guard. `tests/dictionary-shards.test.ts:104` already asserts that a slice built from `dictionaryLookupKeys` answers identically to a whole index; that test still passes after this task but no longer covers everything the lookup probes. Add a sibling test after it, inside the existing `describe('dictionaryLookupKeys')` block:
+
+```ts
+  // The same contract, extended to the derived keys. The lookup now probes keys
+  // that `dictionaryLookupKeys` alone does not return, so a slice built without
+  // `dictionaryLemmaKeys` would silently miss a match the whole index finds.
+  it('covers every derived key the full lookup would probe', () => {
+    const full = buildDictionaryIndex({
+      ...document,
+      entries: [...document.entries, { headword: 'cloze', senses: [{ meanings: ['điền khuyết'] }] }],
+    }, 'imported', 42);
+
+    for (const query of ['clozes', 'running', 'clozes account', 'missing']) {
+      const keys = [...dictionaryLookupKeys(query), ...dictionaryLemmaKeys(query)];
+      const slice: ActiveDictionary = { ...full, headwords: {}, inflections: {} };
+
+      for (const key of keys) {
+        if (full.headwords[key]) slice.headwords[key] = full.headwords[key];
+        if (full.inflections[key]) {
+          const headword = full.inflections[key];
+          slice.inflections[key] = headword;
+          slice.headwords[headword] = full.headwords[headword];
+        }
+      }
+
+      expect(lookupDictionary(slice, query)).toEqual(lookupDictionary(full, query));
+    }
+  });
+```
+
+Add `dictionaryLemmaKeys` to the existing `../src/lib/dictionary` import at the top of `tests/dictionary-shards.test.ts`.
 
 - [ ] **Step 2: Run test to verify it fails**
 
@@ -481,7 +516,7 @@ Finally, update the `lookupIpa` doc comment (line 375-378) so its parity claim n
 - [ ] **Step 4: Run tests to verify they pass**
 
 ```bash
-npx vitest run tests/dictionary.test.ts tests/ipa-lookup.test.ts
+npx vitest run tests/dictionary.test.ts tests/dictionary-shards.test.ts tests/ipa-lookup.test.ts
 ```
 
 Expected: PASS. `ipa-lookup.test.ts` is included because `lookupIpa` delegates to `lookupDictionary` and inherits the new probe.
@@ -489,7 +524,7 @@ Expected: PASS. `ipa-lookup.test.ts` is included because `lookupIpa` delegates t
 - [ ] **Step 5: Commit**
 
 ```bash
-git add src/lib/dictionary.ts tests/dictionary.test.ts && git commit -m "feat: probe derived bare forms when both direct lookups miss"
+git add src/lib/dictionary.ts tests/dictionary.test.ts tests/dictionary-shards.test.ts && git commit -m "feat: probe derived bare forms when both direct lookups miss"
 ```
 
 ---
@@ -498,7 +533,7 @@ git add src/lib/dictionary.ts tests/dictionary.test.ts && git commit -m "feat: p
 
 **Files:**
 - Modify: `src/lib/entry-store.ts:239-278` (`readDictionarySlice`)
-- Test: `tests/dictionary-shards.test.ts`
+- Test: `tests/dictionary-storage.test.ts` — this is the file that exercises `readDictionarySlice` against `fakeBrowser` storage. `tests/dictionary-shards.test.ts` is pure and never touches storage; do not add storage tests there.
 
 **Interfaces:**
 - Consumes: `dictionaryLemmaKeys` from Task 2, and the existing `lemmaCandidates` via that function. Import `lemmaCandidates` directly for the per-key filtering.
@@ -506,15 +541,18 @@ git add src/lib/dictionary.ts tests/dictionary.test.ts && git commit -m "feat: p
 
 - [ ] **Step 1: Write the failing test**
 
-Append to `tests/dictionary-shards.test.ts`. Read the file first — it already has helpers for building a sharded dictionary in fake storage and for counting reads; reuse them rather than inventing new ones, and match the names it actually uses.
+Append both tests to the existing `describe('sharded dictionary storage')` block in `tests/dictionary-storage.test.ts`. That file already provides everything needed at module scope: a `document` fixture, `importText`, and a `beforeEach` that calls `fakeBrowser.reset()` and `vi.restoreAllMocks()`. Use them rather than adding new helpers.
 
 ```ts
-  it('answers a derived bare form identically to a whole index', async () => {
-    // Parity is the invariant: a sliced lookup must not miss what a whole
-    // index would find. Asserted directly rather than trusted to a comment.
-    await storeShardedFixture([
-      { headword: 'cloze', senses: [{ meanings: ['điền khuyết'] }] },
-    ]);
+  it('answers a derived bare form exactly as the whole index would', async () => {
+    // Parity is the invariant: a sliced lookup must not miss what a whole index
+    // would find. The shared fixture has no word whose bare form differs from
+    // its surface, so this test imports its own single-entry dictionary.
+    const clozeText = JSON.stringify({
+      ...document,
+      entries: [{ headword: 'cloze', senses: [{ meanings: ['điền khuyết'] }] }],
+    });
+    await importDictionary(clozeText);
 
     const slice = await readDictionarySlice('clozes');
     expect(slice).toBeTruthy();
@@ -523,28 +561,31 @@ Append to `tests/dictionary-shards.test.ts`. Read the file first — it already 
     });
   });
 
-  it('reads no candidate shard when the surface form hits', async () => {
-    await storeShardedFixture([
-      { headword: 'cloze', senses: [{ meanings: ['điền khuyết'] }] },
-    ]);
+  // The fast path must not pay for the fallback. `account` is a headword, so
+  // round one resolves it and no candidate shard is ever requested; `accounts`
+  // is not, so its candidate `account` costs one extra read.
+  it('reads no candidate shard when the surface form is a headword', async () => {
+    await importDictionary(importText);
 
-    const before = readCount();
-    await readDictionarySlice('cloze');
-    const surfaceReads = readCount() - before;
+    const hit = vi.spyOn(fakeBrowser.storage.local, 'get');
+    await readDictionarySlice('account');
+    const hitReads = hit.mock.calls.length;
+    hit.mockRestore();
 
-    const between = readCount();
-    await readDictionarySlice('clozes');
-    expect(readCount() - between).toBeGreaterThan(surfaceReads);
+    const miss = vi.spyOn(fakeBrowser.storage.local, 'get');
+    await readDictionarySlice('accounts');
+
+    expect(miss.mock.calls.length).toBeGreaterThan(hitReads);
   });
 ```
 
 - [ ] **Step 2: Run test to verify it fails**
 
 ```bash
-npx vitest run tests/dictionary-shards.test.ts
+npx vitest run tests/dictionary-storage.test.ts
 ```
 
-Expected: FAIL — the first test gets `{ kind: 'none' }` because the `cloze` shard was never read.
+Expected: FAIL — the first test gets `{ kind: 'none' }` because the `cloze` shard was never read; the second sees equal read counts.
 
 - [ ] **Step 3: Write the implementation**
 
@@ -593,15 +634,15 @@ Also update the `readDictionarySlice` doc comment (lines 233-238) to describe th
 - [ ] **Step 4: Run tests to verify they pass**
 
 ```bash
-npx vitest run tests/dictionary-shards.test.ts tests/dictionary-storage.test.ts
+npx vitest run tests/dictionary-storage.test.ts tests/dictionary-shards.test.ts
 ```
 
-Expected: PASS.
+Expected: PASS. Watch one pre-existing test in particular: `reads a bounded set of shards rather than the whole dictionary` asserts at most 12 storage keys for `running account`. Both of that query's component keys resolve in round one, so no candidate reads should occur and the bound should hold. If it now fails, the round-two filter is firing for keys that were already resolved.
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add src/lib/entry-store.ts tests/dictionary-shards.test.ts && git commit -m "feat: read bare-form candidate shards in the existing second round"
+git add src/lib/entry-store.ts tests/dictionary-storage.test.ts && git commit -m "feat: read bare-form candidate shards in the existing second round"
 ```
 
 ---
@@ -620,35 +661,30 @@ This task exists because `src/lib/backup.ts:268` rejects a word entry lacking `n
 
 - [ ] **Step 1: Write the failing test**
 
-Append to `tests/backup.test.ts`. Read the file first for its existing document-building helper and use it; the shape below shows only the entry under test.
+Append to the existing `describe('parseBackupDocument')` block in `tests/backup.test.ts`. That file has a `documentText(overrides)` helper at module scope which serializes a valid backup with the given fields replaced — use it.
+
+These two entry literals are written out rather than derived from the file's `word()` helper on purpose: Task 5 strips `normalized` from `word()`, and a test that destructured the field off `word()` would quietly stop testing anything.
 
 ```ts
-  it('restores a word entry that carries no normalized field', () => {
-    const document = {
-      format: 'lexiviet.backup', version: 1, exportedAt: 1, appVersion: '1.0.0',
-      entries: [{
-        kind: 'word', id: 'w-1', text: 'clozes', note: '', tags: [],
-        occurrences: [], createdAt: 1, updatedAt: 1, status: 'inbox',
-      }],
-    };
+  const wordEntry = {
+    kind: 'word', id: 'w1', text: 'clozes', note: '', tags: [],
+    occurrences: [], createdAt: 100, updatedAt: 200, status: 'inbox',
+  };
 
-    const result = parseBackupDocument(JSON.stringify(document));
+  it('restores a word entry that carries no normalized field', () => {
+    const result = parseBackupDocument(documentText({ entries: [wordEntry] }));
+
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.document.entries).toHaveLength(1);
     expect(result.document.entries[0]).not.toHaveProperty('normalized');
   });
 
-  it('restores an older backup that still carries normalized, dropping it', () => {
-    const document = {
-      format: 'lexiviet.backup', version: 1, exportedAt: 1, appVersion: '1.0.0',
-      entries: [{
-        kind: 'word', id: 'w-1', text: 'clozes', normalized: 'clozes', note: '',
-        tags: [], occurrences: [], createdAt: 1, updatedAt: 1, status: 'inbox',
-      }],
-    };
+  it('drops a normalized field carried by an older backup', () => {
+    const result = parseBackupDocument(
+      documentText({ entries: [{ ...wordEntry, normalized: 'clozes' }] }),
+    );
 
-    const result = parseBackupDocument(JSON.stringify(document));
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.document.entries[0]).not.toHaveProperty('normalized');
@@ -707,31 +743,42 @@ git add src/lib/backup.ts tests/backup.test.ts && git commit -m "fix: stop requi
 
 - [ ] **Step 1: Write the failing test**
 
-Append to `tests/capture-service.test.ts`. Read the file first for its existing storage-stubbing helper and capture-input builder, and reuse them.
+Append to the existing `describe('captureEntry')` block in `tests/capture-service.test.ts`. That file has a module-scope `source` object and a `beforeEach(() => fakeBrowser.reset())`; it builds capture inputs inline as `{ kind: 'word', text, source }` rather than through a helper. Match that style.
 
 ```ts
   it('folds a plural capture into the entry for its bare form', async () => {
-    await captureEntry(wordInput('cloze'));
-    const second = await captureEntry(wordInput('clozes'));
+    await captureEntry({ kind: 'word', text: 'cloze', source });
+    const second = await captureEntry({
+      kind: 'word',
+      text: 'clozes',
+      source: { ...source, surrounding: 'Nested clozes are harder.' },
+    });
 
     expect(second).toMatchObject({ ok: true, duplicate: true });
-    const entries = await listEntries();
-    expect(entries).toHaveLength(1);
-    // First capture wins the displayed text; the second only adds an occurrence.
-    expect(entries[0]).toMatchObject({ text: 'cloze' });
-    expect((entries[0] as WordEntry).occurrences).toHaveLength(2);
+    // The first capture keeps the displayed text; the second only adds an occurrence.
+    expect(await listEntries()).toMatchObject([
+      {
+        kind: 'word',
+        text: 'cloze',
+        occurrences: [
+          { surrounding: 'We take it into account.' },
+          { surrounding: 'Nested clozes are harder.' },
+        ],
+      },
+    ]);
   });
 
   it('keeps words apart when the suffix has no unambiguous bare form', async () => {
-    await captureEntry(wordInput('will'));
-    const second = await captureEntry(wordInput('willing'));
+    await captureEntry({ kind: 'word', text: 'will', source });
+    const second = await captureEntry({ kind: 'word', text: 'willing', source });
 
     expect(second).toMatchObject({ ok: true, duplicate: false });
     expect(await listEntries()).toHaveLength(2);
   });
 
   it('stores no derived key on the entry', async () => {
-    await captureEntry(wordInput('clozes'));
+    await captureEntry({ kind: 'word', text: 'clozes', source });
+
     expect((await listEntries())[0]).not.toHaveProperty('normalized');
   });
 ```
