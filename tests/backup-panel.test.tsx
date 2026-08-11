@@ -44,6 +44,9 @@ beforeEach(() => {
   });
   URL.revokeObjectURL = vi.fn();
   HTMLAnchorElement.prototype.click = vi.fn();
+  // fake-browser has no in-memory getManifest: it throws unless stubbed. The
+  // panel reads the version from here rather than duplicating it as a literal.
+  chrome.runtime.getManifest = vi.fn(() => ({ version: '9.9.9' }) as chrome.runtime.Manifest);
 });
 
 afterEach(() => {
@@ -85,6 +88,26 @@ describe('BackupPanel', () => {
 
     expect(created).toHaveLength(1);
     expect((await screen.findByRole('status')).textContent).toContain('2 entries');
+  });
+
+  // package.json's version, reached through the manifest, is the extension's
+  // only source of truth: a hardcoded literal here would drift from it on the
+  // next version bump without any test noticing.
+  it('stamps a downloaded backup document with the manifest version, not a literal', async () => {
+    const blobs: Blob[] = [];
+    URL.createObjectURL = vi.fn((blob: Blob) => {
+      blobs.push(blob);
+      created.push('blob:url');
+      return 'blob:url';
+    });
+    chrome.runtime.sendMessage = vi.fn().mockResolvedValue(snapshot([word('a')]));
+    render(<BackupPanel />);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Download backup (.json)' }));
+    await screen.findByRole('status');
+
+    const text = await blobs[0].text();
+    expect(JSON.parse(text).appVersion).toBe('9.9.9');
   });
 
   it('refuses to export an empty collection instead of writing an empty file', async () => {
@@ -144,6 +167,32 @@ describe('BackupPanel', () => {
     expect(fileInput().disabled).toBe(false);
   });
 
+  // A completed replace already consumed the risk the checkbox gates. Leaving
+  // it checked would let a second, equally destructive restore proceed with no
+  // fresh acknowledgement.
+  it('un-checks the acknowledgement after a restore completes, re-gating the input', async () => {
+    chrome.runtime.sendMessage = vi.fn().mockResolvedValue({
+      ok: true,
+      entries: 3,
+      discarded: {
+        review: 0, clozes: 0, googleTranslation: 0, aiAnnotation: 0,
+        reviewSettings: 0, aiSettings: 0, reviewLogTrimmed: 0, reviewLogDropped: 0,
+      },
+    });
+    render(<BackupPanel />);
+
+    const checkbox = screen.getByLabelText(/I understand/i) as HTMLInputElement;
+    await userEvent.click(checkbox);
+    await userEvent.upload(
+      fileInput(),
+      new File(['{}'], 'backup.json', { type: 'application/json' }),
+    );
+    await screen.findByRole('status');
+
+    expect(checkbox.checked).toBe(false);
+    expect(fileInput().disabled).toBe(true);
+  });
+
   it('sends the chosen file text and reports what was restored', async () => {
     // Restore sends exactly one runtime message (`restore-backup`), so this
     // stubs every call the same way rather than assuming a preceding
@@ -153,7 +202,7 @@ describe('BackupPanel', () => {
       entries: 3,
       discarded: {
         review: 0, clozes: 0, googleTranslation: 0, aiAnnotation: 0,
-        reviewSettings: 0, aiSettings: 0, reviewLogTrimmed: 0,
+        reviewSettings: 0, aiSettings: 0, reviewLogTrimmed: 0, reviewLogDropped: 0,
       },
     });
     render(<BackupPanel />);
@@ -176,7 +225,7 @@ describe('BackupPanel', () => {
       entries: 3,
       discarded: {
         review: 2, clozes: 0, googleTranslation: 0, aiAnnotation: 1,
-        reviewSettings: 0, aiSettings: 0, reviewLogTrimmed: 0,
+        reviewSettings: 0, aiSettings: 0, reviewLogTrimmed: 0, reviewLogDropped: 0,
       },
     });
     render(<BackupPanel />);
@@ -199,7 +248,7 @@ describe('BackupPanel', () => {
       entries: 3,
       discarded: {
         review: 0, clozes: 4, googleTranslation: 1, aiAnnotation: 0,
-        reviewSettings: 0, aiSettings: 0, reviewLogTrimmed: 0,
+        reviewSettings: 0, aiSettings: 0, reviewLogTrimmed: 0, reviewLogDropped: 0,
       },
     });
     render(<BackupPanel />);
@@ -221,7 +270,7 @@ describe('BackupPanel', () => {
       entries: 3,
       discarded: {
         review: 0, clozes: 0, googleTranslation: 0, aiAnnotation: 0,
-        reviewSettings: 1, aiSettings: 1, reviewLogTrimmed: 0,
+        reviewSettings: 1, aiSettings: 1, reviewLogTrimmed: 0, reviewLogDropped: 0,
       },
     });
     render(<BackupPanel />);
@@ -243,7 +292,7 @@ describe('BackupPanel', () => {
       entries: 3,
       discarded: {
         review: 0, clozes: 0, googleTranslation: 0, aiAnnotation: 0,
-        reviewSettings: 0, aiSettings: 0, reviewLogTrimmed: 1,
+        reviewSettings: 0, aiSettings: 0, reviewLogTrimmed: 1, reviewLogDropped: 0,
       },
     });
     render(<BackupPanel />);
@@ -265,7 +314,7 @@ describe('BackupPanel', () => {
       entries: 3,
       discarded: {
         review: 0, clozes: 0, googleTranslation: 0, aiAnnotation: 0,
-        reviewSettings: 0, aiSettings: 0, reviewLogTrimmed: 5,
+        reviewSettings: 0, aiSettings: 0, reviewLogTrimmed: 5, reviewLogDropped: 0,
       },
     });
     render(<BackupPanel />);
@@ -278,6 +327,30 @@ describe('BackupPanel', () => {
 
     const status = (await screen.findByRole('status')).textContent ?? '';
     expect(status).toContain('5 older review log records');
+  });
+
+  // A malformed review-log record is a discard like any other: the learner
+  // must be told, not just the trimmed-for-space kind.
+  it('names damaged review log records dropped during parsing', async () => {
+    chrome.runtime.sendMessage = vi.fn().mockResolvedValue({
+      ok: true,
+      entries: 3,
+      discarded: {
+        review: 0, clozes: 0, googleTranslation: 0, aiAnnotation: 0,
+        reviewSettings: 0, aiSettings: 0, reviewLogTrimmed: 0, reviewLogDropped: 1,
+      },
+    });
+    render(<BackupPanel />);
+
+    await userEvent.click(screen.getByLabelText(/I understand/i));
+    await userEvent.upload(
+      fileInput(),
+      new File(['{}'], 'backup.json', { type: 'application/json' }),
+    );
+
+    const status = (await screen.findByRole('status')).textContent ?? '';
+    expect(status).toContain('1 damaged review log record.');
+    expect(status).not.toContain('1 damaged review log records');
   });
 
   it.each([

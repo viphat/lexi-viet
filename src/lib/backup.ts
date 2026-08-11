@@ -306,20 +306,28 @@ function parseEntry(value: unknown, discarded: DiscardCounts): Entry | undefined
   return undefined;
 }
 
+function isReviewLogRecord(record: unknown): record is ReviewLogRecord {
+  if (!isRecord(record)) return false;
+  return typeof record.entryId === 'string'
+    && (record.cardKind === 'word' || record.cardKind === 'cloze')
+    && reviewGrades.includes(record.grade as ReviewLogRecord['grade'])
+    && isFiniteNumber(record.reviewedAt)
+    && isCardState(record.previousState)
+    && isFiniteNumber(record.elapsedDays)
+    && isFiniteNumber(record.scheduledDays)
+    && (record.clozeId === undefined || typeof record.clozeId === 'string');
+}
+
+/**
+ * Every discard is counted and reported — a malformed review-log record is no
+ * exception. Silently filtering it out would teach the learner to trust a
+ * file that had already lost part of their review history.
+ */
 function parseReviewLog(value: unknown, discarded: DiscardCounts): ReviewLogRecord[] {
   if (!Array.isArray(value)) return [];
 
-  const records = value.filter((record): record is ReviewLogRecord => {
-    if (!isRecord(record)) return false;
-    return typeof record.entryId === 'string'
-      && (record.cardKind === 'word' || record.cardKind === 'cloze')
-      && reviewGrades.includes(record.grade as ReviewLogRecord['grade'])
-      && isFiniteNumber(record.reviewedAt)
-      && isCardState(record.previousState)
-      && isFiniteNumber(record.elapsedDays)
-      && isFiniteNumber(record.scheduledDays)
-      && (record.clozeId === undefined || typeof record.clozeId === 'string');
-  });
+  const records = value.filter(isReviewLogRecord);
+  discarded.reviewLogDropped = value.length - records.length;
 
   if (records.length <= reviewLogLimit) return records;
 
@@ -339,7 +347,9 @@ function parseReviewSettings(value: unknown, discarded: DiscardCounts): ReviewSe
     return { dailyNewLimit: value.dailyNewLimit as number };
   }
 
-  discarded.reviewSettings = 1;
+  // Present but malformed is a discard; absent is not — a minimal hand-written
+  // backup with no reviewSettings block at all never had settings to lose.
+  if (value !== undefined) discarded.reviewSettings = 1;
   return { ...defaultReviewSettings };
 }
 
@@ -354,7 +364,8 @@ function parseAiSettings(value: unknown, discarded: DiscardCounts): AiSettings {
     return { provider: findProvider(value.provider)!.id, model: value.model };
   }
 
-  discarded.aiSettings = 1;
+  // Present but malformed is a discard; absent is not — same rule as settings.
+  if (value !== undefined) discarded.aiSettings = 1;
   return defaultAiSettings();
 }
 

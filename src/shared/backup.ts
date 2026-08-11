@@ -50,6 +50,8 @@ export interface DiscardCounts {
   reviewSettings: number;
   aiSettings: number;
   reviewLogTrimmed: number;
+  /** A review-log record present but malformed — dropped rather than kept. */
+  reviewLogDropped: number;
 }
 
 export function emptyDiscardCounts(): DiscardCounts {
@@ -61,6 +63,7 @@ export function emptyDiscardCounts(): DiscardCounts {
     reviewSettings: 0,
     aiSettings: 0,
     reviewLogTrimmed: 0,
+    reviewLogDropped: 0,
   };
 }
 

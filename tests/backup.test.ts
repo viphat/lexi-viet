@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { buildBackupDocument, parseBackupDocument } from '../src/lib/backup';
 import type { BackupSnapshot } from '../src/shared/backup';
-import { defaultReviewSettings } from '../src/shared/review';
+import { defaultReviewSettings, reviewLogLimit } from '../src/shared/review';
+import type { ReviewLogRecord } from '../src/shared/review';
 import type { WordEntry } from '../src/shared/model';
 
 const word = (overrides: Partial<WordEntry> = {}): WordEntry => ({
@@ -149,6 +150,48 @@ describe('parseBackupDocument', () => {
     expect(result.document.reviewLog.some((record) => record.entryId === 'w2')).toBe(false);
   });
 
+  // A dropped review-log record must be counted, not just filtered out: the
+  // one stated requirement ("every discard is counted and reported") applies
+  // to review history the same as it does to a review card or a cloze.
+  it('counts a malformed review log record as dropped', () => {
+    const valid = snapshot().reviewLog[0];
+    const malformed = { entryId: 'w1', grade: 'sideways' };
+    const result = parseBackupDocument(documentText({
+      reviewLog: [valid, malformed],
+    }));
+    if (!result.ok) throw new Error(`expected ok, got ${result.code}`);
+
+    expect(result.document.reviewLog).toEqual([valid]);
+    expect(result.discarded.reviewLogDropped).toBe(1);
+  });
+
+  it('counts zero dropped review log records when every record is valid', () => {
+    const result = parseBackupDocument(documentText());
+    if (!result.ok) throw new Error(`expected ok, got ${result.code}`);
+
+    expect(result.discarded.reviewLogDropped).toBe(0);
+  });
+
+  // The one stated requirement with, before this test, zero coverage: a review
+  // log over the stored limit must be trimmed on the way in, keeping the
+  // newest records, with the trim counted so the learner is told about it.
+  it('trims a review log over the limit, keeping the newest records', () => {
+    const overflow: ReviewLogRecord[] = Array.from(
+      { length: reviewLogLimit + 1 },
+      (_unused, index) => ({
+        entryId: `w${index}`, cardKind: 'word', grade: 'good',
+        reviewedAt: index, previousState: 'new', elapsedDays: 0, scheduledDays: 1,
+      }),
+    );
+    const result = parseBackupDocument(documentText({ reviewLog: overflow }));
+    if (!result.ok) throw new Error(`expected ok, got ${result.code}`);
+
+    expect(result.document.reviewLog).toHaveLength(reviewLogLimit);
+    expect(result.document.reviewLog[0].entryId).toBe('w1');
+    expect(result.document.reviewLog.at(-1)?.entryId).toBe(`w${reviewLogLimit}`);
+    expect(result.discarded.reviewLogTrimmed).toBe(1);
+  });
+
   it('falls back to default review settings when they are malformed', () => {
     const result = parseBackupDocument(documentText({
       reviewSettings: { dailyNewLimit: 9_000 },
@@ -159,6 +202,17 @@ describe('parseBackupDocument', () => {
     expect(result.discarded.reviewSettings).toBe(1);
   });
 
+  // Present but malformed is a discard; absent is not. A minimal hand-written
+  // backup with no reviewSettings block at all never had settings to lose, so
+  // it must not be told they were discarded.
+  it('does not count review settings as discarded when the block is absent', () => {
+    const result = parseBackupDocument(documentText({ reviewSettings: undefined }));
+    if (!result.ok) throw new Error(`expected ok, got ${result.code}`);
+
+    expect(result.document.reviewSettings).toEqual(defaultReviewSettings);
+    expect(result.discarded.reviewSettings).toBe(0);
+  });
+
   it('falls back to default AI settings for an unknown provider', () => {
     const result = parseBackupDocument(documentText({
       aiSettings: { provider: 'nonesuch', model: 'x' },
@@ -167,6 +221,13 @@ describe('parseBackupDocument', () => {
 
     expect(result.document.aiSettings.provider).toBe('openai');
     expect(result.discarded.aiSettings).toBe(1);
+  });
+
+  it('does not count AI settings as discarded when the block is absent', () => {
+    const result = parseBackupDocument(documentText({ aiSettings: undefined }));
+    if (!result.ok) throw new Error(`expected ok, got ${result.code}`);
+
+    expect(result.discarded.aiSettings).toBe(0);
   });
 });
 

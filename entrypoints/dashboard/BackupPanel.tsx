@@ -12,8 +12,6 @@ import {
 } from '../../src/shared/backup';
 import { downloadBytes } from './download';
 
-const appVersion = '0.3.0';
-
 type Feedback = { kind: 'success' | 'error'; message: string };
 
 function restoreErrorMessage(code: BackupErrorCode): string {
@@ -55,6 +53,8 @@ function discardSummary(discarded: DiscardCounts): string {
     discarded.aiSettings > 0 && 'your AI provider settings',
     discarded.reviewLogTrimmed > 0
       && plural(discarded.reviewLogTrimmed, 'older review log record'),
+    discarded.reviewLogDropped > 0
+      && plural(discarded.reviewLogDropped, 'damaged review log record'),
   ].filter((part): part is string => typeof part === 'string');
 
   return parts.join(', ');
@@ -119,8 +119,10 @@ export function BackupPanel() {
         return;
       }
 
-      const document = buildBackupDocument(snapshot, appVersion);
-      const bytes = new TextEncoder().encode(JSON.stringify(document));
+      // `package.json`'s version, via the manifest, is the extension's only
+      // source of truth for its version — never a literal duplicated here.
+      const backupDocument = buildBackupDocument(snapshot, browser.runtime.getManifest().version);
+      const bytes = new TextEncoder().encode(JSON.stringify(backupDocument));
 
       downloadBytes(
         `lexiviet-backup-${formatDate(snapshot.exportedAt)}.json`, bytes, 'application/json',
@@ -158,6 +160,9 @@ export function BackupPanel() {
           ? restored
           : `${restored} Discarded ${discardSummary(result.discarded)}.`,
       });
+      // A completed replace consumes the acknowledgement: a second destructive
+      // restore must be acknowledged again rather than reusing this one.
+      setAcknowledged(false);
     } catch {
       setFeedback({ kind: 'error', message: 'Could not restore that file.' });
     } finally {
