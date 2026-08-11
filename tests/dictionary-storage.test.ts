@@ -118,6 +118,40 @@ describe('sharded dictionary storage', () => {
     await expect(getDictionaryStatus()).resolves.toEqual({ available: false });
     await expect(readDictionarySlice('run')).resolves.toBeUndefined();
   });
+
+  it('answers a derived bare form exactly as the whole index would', async () => {
+    // Parity is the invariant: a sliced lookup must not miss what a whole index
+    // would find. The shared fixture has no word whose bare form differs from
+    // its surface, so this test imports its own single-entry dictionary.
+    const clozeText = JSON.stringify({
+      ...document,
+      entries: [{ headword: 'cloze', senses: [{ meanings: ['điền khuyết'] }] }],
+    });
+    await importDictionary(clozeText);
+
+    const slice = await readDictionarySlice('clozes');
+    expect(slice).toBeTruthy();
+    expect(lookupDictionary(slice!, 'clozes')).toMatchObject({
+      kind: 'base-form', headword: 'cloze',
+    });
+  });
+
+  // The fast path must not pay for the fallback. `account` is a headword, so
+  // round one resolves it and no candidate shard is ever requested; `accounts`
+  // is not, so its candidate `account` costs one extra read.
+  it('reads no candidate shard when the surface form is a headword', async () => {
+    await importDictionary(importText);
+
+    const hit = vi.spyOn(fakeBrowser.storage.local, 'get');
+    await readDictionarySlice('account');
+    const hitReads = hit.mock.calls.length;
+    hit.mockRestore();
+
+    const miss = vi.spyOn(fakeBrowser.storage.local, 'get');
+    await readDictionarySlice('accounts');
+
+    expect(miss.mock.calls.length).toBeGreaterThan(hitReads);
+  });
 });
 
 describe('migration from the single-key dictionary', () => {
