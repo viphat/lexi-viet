@@ -136,19 +136,40 @@ describe('sharded dictionary storage', () => {
     });
   });
 
-  // The fast path must not pay for the fallback. `account` is a headword, so
-  // round one resolves it and no candidate shard is ever requested; `accounts`
-  // is not, so its candidate `account` costs one extra read.
+  // The fast path must not pay for the fallback. The query is `clozes` in
+  // both halves; only the dictionary changes. `lemmaCandidates('clozes')` is
+  // `['cloze', 'cloz']` either way, so the candidate list is never empty —
+  // what differs is whether round one already resolved `clozes` itself. When
+  // the dictionary's headword is `clozes`, round one resolves it and the
+  // "only unresolved keys" filter must keep round two from ever touching the
+  // candidate shards. When the headword is `cloze` instead, `clozes` stays
+  // unresolved after round one, so round two must fetch its candidates to
+  // find the entry. If the filter were removed, both halves would fetch
+  // candidates regardless of resolution and the two counts would converge,
+  // so the strict inequality below would fail.
   it('reads no candidate shard when the surface form is a headword', async () => {
-    await importDictionary(importText);
+    const clozesIsHeadword = JSON.stringify({
+      ...document,
+      entries: [{ headword: 'clozes', senses: [{ meanings: ['điền khuyết (số nhiều)'] }] }],
+    });
+    await importDictionary(clozesIsHeadword);
 
     const hit = vi.spyOn(fakeBrowser.storage.local, 'get');
-    await readDictionarySlice('account');
+    await readDictionarySlice('clozes');
     const hitReads = hit.mock.calls.length;
     hit.mockRestore();
 
+    fakeBrowser.reset();
+    vi.restoreAllMocks();
+
+    const clozeIsHeadword = JSON.stringify({
+      ...document,
+      entries: [{ headword: 'cloze', senses: [{ meanings: ['điền khuyết'] }] }],
+    });
+    await importDictionary(clozeIsHeadword);
+
     const miss = vi.spyOn(fakeBrowser.storage.local, 'get');
-    await readDictionarySlice('accounts');
+    await readDictionarySlice('clozes');
 
     expect(miss.mock.calls.length).toBeGreaterThan(hitReads);
   });
