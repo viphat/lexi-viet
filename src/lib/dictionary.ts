@@ -319,6 +319,16 @@ function copyIpa(entry: DictionaryEntry): { ipa?: DictionaryIpa[] } {
   return entry.ipa === undefined ? {} : { ipa: entry.ipa.map((item) => ({ ...item })) };
 }
 
+/**
+ * A fresh array of fresh sense objects, each with a fresh `meanings` array.
+ * Nothing hands out a reference into data it owns: a caller that mutates a
+ * match's senses, or a sense's `meanings` array, must not be able to corrupt
+ * the index it came from.
+ */
+function copySenses(entry: DictionaryEntry): DictionarySense[] {
+  return entry.senses.map((sense) => ({ ...sense, meanings: [...sense.meanings] }));
+}
+
 export function lookupDictionary(index: ActiveDictionary, text: string): DictionaryLookupResult {
   const normalizedText = normalizeWordPhrase(text);
   const exactEntry = findEntry(index, normalizedText);
@@ -327,7 +337,7 @@ export function lookupDictionary(index: ActiveDictionary, text: string): Diction
       kind: 'exact',
       query: text,
       headword: exactEntry.headword,
-      senses: exactEntry.senses,
+      senses: copySenses(exactEntry),
       ...copyIpa(exactEntry),
     };
   }
@@ -341,7 +351,7 @@ export function lookupDictionary(index: ActiveDictionary, text: string): Diction
         kind: 'base-form',
         query: text,
         headword: baseEntry.headword,
-        senses: baseEntry.senses,
+        senses: copySenses(baseEntry),
         ...copyIpa(baseEntry),
       };
     }
@@ -357,7 +367,7 @@ export function lookupDictionary(index: ActiveDictionary, text: string): Diction
           kind: 'component',
           query: component,
           headword: componentEntry.headword,
-          senses: componentEntry.senses,
+          senses: copySenses(componentEntry),
           ...copyIpa(componentEntry),
         });
         continue;
@@ -370,7 +380,7 @@ export function lookupDictionary(index: ActiveDictionary, text: string): Diction
           kind: 'component-base-form',
           query: component,
           headword: baseEntry.headword,
-          senses: baseEntry.senses,
+          senses: copySenses(baseEntry),
           ...copyIpa(baseEntry),
         });
       }

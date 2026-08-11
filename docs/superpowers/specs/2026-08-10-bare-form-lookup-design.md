@@ -90,6 +90,7 @@ fires and the candidate list is bounded at three without an artificial cap.
 | `-ies` | stem ≥ 2 chars → `+y` (`cities`→`city`); stem = 1 char → `+ie` (`ties`→`tie`) | stem ≥ 2 chars → both `+y` and `+ie` (`cities`→`['city','citie']`, `movies`→`['movy','movie']`); stem = 1 char → `+ie` only (`ties`→`['tie']`) |
 | `-xes`, `-ches`, `-shes`, `-sses`, `-zzes` | strip `es` (`boxes`→`box`, `glasses`→`glass`) | same |
 | `-ses`, `-zes` (single `s`/`z`) | strip `s`, keeping the `e` (`clozes`→`cloze`) | also the strip-`es` form (`cloz`) |
+| `-ves` | *declines* | `+f`, then `+fe`, then strip `s` (`leaves`→`['leaf','leafe','leave']`, `knives`→`['knif','knife','knive']`) |
 | `-s` | strip `s` | same |
 | `-ing` | *declines* | stem ≥ 3; `[stem+"e", stem]` when the stem is an undoubled CVC (`hoping`→`['hope','hop']`), else `[stem, undouble(stem), stem+"e"]` |
 | `-ed` | *declines* | `-ied`→`+y`; else stem ≥ 3; `[stem+"e", stem]` when the stem is an undoubled CVC (`noted`→`['note','not']`), else `[stem, undouble(stem), stem+"e"]` |
@@ -135,6 +136,21 @@ distinct words colliding on a real key — `bases`→`base` when the learner mea
 `basis`. That is narrow, and it is what makes the observed `clozes` case fold
 correctly. Lookup is unaffected either way, since it receives both variants and
 `bus` is the one that is a headword.
+
+**`-ves` declines for dedup, for the same reason `-ing` and `-ed` do: no
+single right answer.** `leaves` could fold to the noun `leaf` or the verb
+`leave`, and nothing here can tell which the learner meant, so `dedupLemma`
+returns the surface form unchanged rather than guess. For `lemmaCandidates`
+the order is `[stem+"f", stem+"fe", strip-"s"]` — the irregular readings
+before the regular one — which is the opposite bias from the `-ing`/`-ed`
+CVC heuristic above but for a parallel reason: this probe only ever runs
+after the dictionary's own inflection table has already missed, and an
+irregular `-f`/`-fe` alternation (`leaf`/`leaves`, `knife`/`knives`) is far
+more likely to be missing from a thin harvested `forms` list than a regular
+verb's plain `-s` form is (`move`/`moves`). Non-word candidates like `mof`
+and `lof` are inert, matching no headword, so leading with the irregular
+reading costs nothing when the word turns out to be regular: `moves` still
+reaches `move` as its third candidate.
 
 ### Lookup
 
@@ -230,9 +246,9 @@ TDD per the contributor rules. `tsconfig.json` excludes `tests`, so removing
 `normalized` will not be flagged by the compiler in fixtures — every `WordEntry`
 fixture is updated by hand.
 
-- **`lemma.ts`** — each rule family; each guard; the stop-list; that `-ing` and
-  `-ed` decline in `dedupLemma` but produce candidates; and idempotence, that
-  `dedupLemma(dedupLemma(x)) === dedupLemma(x)`.
+- **`lemma.ts`** — each rule family; each guard; the stop-list; that `-ing`,
+  `-ed`, and `-ves` decline in `dedupLemma` but produce candidates; and
+  idempotence, that `dedupLemma(dedupLemma(x)) === dedupLemma(x)`.
 - **`dictionary.ts`** — a derived hit returns `'base-form'` with the right
   headword; a derived miss returns `'none'` rather than a fabricated headword;
   `willing` resolves to `will` and `running` to `run` from the same candidate
@@ -268,6 +284,19 @@ fixture is updated by hand.
 - **`buses` derives the dedup key `buse`.** Wrong, and deliberately tolerated:
   it collides with nothing, so the entry simply fails to merge. Lookup still
   finds `bus`, because `bus` is among the candidates it receives.
+- **A lexicalized plural whose singular is a different concept folds for
+  real, not inertly.** `glasses`→`glass`, `arms`→`arm`, `customs`→`custom`,
+  and `clothes`→`clothe` all land on a real headword, unlike `buses`→`buse`
+  above. This is inherent to deriving a dedup key without a dictionary to
+  arbitrate: nothing here can tell `glasses` the eyewear apart from `glass`
+  the material, because the capture path reads no dictionary at all (see
+  "Dedup" above). It only fires when the learner
+  has already captured the colliding word, and when it does, the capture the
+  learner meant disappears into that unrelated entry instead of getting its
+  own. Accepted: avoiding it would mean either consulting a dictionary at
+  capture time, which this design deliberately does not do, or maintaining a
+  stop-list of every such pair, which is open-ended in a way the `-ics`
+  stop-list is not.
 - **The stop-list will be incomplete.** It is a dedup-safety device only. A word
   missing from it produces a wrong dedup key, whose usual consequence is a failed
   merge rather than a wrong one; lookup is unaffected because a bad candidate

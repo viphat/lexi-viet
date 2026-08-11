@@ -51,18 +51,21 @@ function prefersDroppedE(stem: string): boolean {
 }
 
 /**
- * `dedup` is the single answer, `extra` the second reading where one exists.
- * Both empty means no plural rule applies.
+ * `dedup` is the single defensible answer for `dedupLemma`, left undefined
+ * when no rule gives one. `candidates` is every reading offered to
+ * `lemmaCandidates`, most likely first; when `dedup` is defined it always
+ * leads `candidates` too. An empty `candidates` array means no plural rule
+ * applies at all.
  *
  * The `-ses`/`-zes` row is a deliberate coin flip: `houses` -> `house` and
  * `buses` -> `bus` are genuinely ambiguous. It keeps the `e`, because a wrong
  * dedup key is normally inert — `buse` is a key nothing else maps to, so the
  * entry simply fails to merge rather than merging wrongly.
  */
-function pluralForms(word: string): { dedup?: string; extra?: string } {
-  if (!word.endsWith('s')) return {};
-  if (invariantWords.has(word)) return {};
-  if (invariantSuffixes.some((suffix) => word.endsWith(suffix))) return {};
+function pluralForms(word: string): { dedup?: string; candidates: string[] } {
+  if (!word.endsWith('s')) return { candidates: [] };
+  if (invariantWords.has(word)) return { candidates: [] };
+  if (invariantSuffixes.some((suffix) => word.endsWith(suffix))) return { candidates: [] };
 
   if (word.endsWith('ies')) {
     const stem = word.slice(0, -3);
@@ -71,18 +74,39 @@ function pluralForms(word: string): { dedup?: string; extra?: string } {
     // and `-ie` + s (`movie` -> `movies`). A stem of 2+ characters offers both
     // readings so the dictionary probe can recover either; a 1-character stem
     // only ever comes from `-ie` + s (`tie` -> `ties`; `ty` is not a word).
-    return stem.length >= 2 ? { dedup, extra: `${stem}ie` } : { dedup };
+    return stem.length >= 2 ? { dedup, candidates: [dedup, `${stem}ie`] } : { dedup, candidates: [dedup] };
   }
-  if (/(?:xes|ches|shes|sses|zzes)$/.test(word)) return { dedup: word.slice(0, -2) };
-  if (/(?:ses|zes)$/.test(word)) return { dedup: word.slice(0, -1), extra: word.slice(0, -2) };
-  return { dedup: word.slice(0, -1) };
+  if (/(?:xes|ches|shes|sses|zzes)$/.test(word)) {
+    const dedup = word.slice(0, -2);
+    return { dedup, candidates: [dedup] };
+  }
+  if (/(?:ses|zes)$/.test(word)) {
+    const dedup = word.slice(0, -1);
+    return { dedup, candidates: [dedup, word.slice(0, -2)] };
+  }
+  if (word.endsWith('ves')) {
+    // No single dedup answer: `leaves` could fold to the noun `leaf` or the
+    // verb `leave`, so dedup declines rather than guess. For candidates, the
+    // irregular `-f`/`-fe` alternation is offered before the regular `-s`
+    // reading — deliberately, and only because this probe runs solely after
+    // the dictionary's own inflection table has already missed. An irregular
+    // pair like `leaves`/`leaf` is far more likely to be absent from a thin
+    // harvested `forms` list than a regular verb's plain `-s` form is, so the
+    // rarer-but-more-likely-missing reading goes first.
+    const stem = word.slice(0, -3);
+    return { candidates: [`${stem}f`, `${stem}fe`, word.slice(0, -1)] };
+  }
+  const dedup = word.slice(0, -1);
+  return { dedup, candidates: [dedup] };
 }
 
 /**
  * The capture duplicate-scan key. Applies only rules with a single defensible
  * answer, because there is no dictionary here to arbitrate between two.
- * `-ing` and `-ed` therefore decline: consonant doubling makes `running` ->
- * `run` right and `willing` -> `wil` wrong by the same rule.
+ * `-ing`, `-ed`, and `-ves` therefore decline: consonant doubling makes
+ * `running` -> `run` right and `willing` -> `wil` wrong by the same rule, and
+ * `leaves` -> `leaf` (noun) and `leaves` -> `leave` (verb) are both legitimate
+ * with no way to choose between them here.
  */
 export function dedupLemma(text: string): string {
   const word = normalizeWordPhrase(text);
@@ -108,10 +132,10 @@ export function lemmaCandidates(text: string): string[] {
   if (word.includes(' ')) return [];
 
   const candidates: (string | undefined)[] = [];
-  const { dedup, extra } = pluralForms(word);
+  const { candidates: pluralCandidates } = pluralForms(word);
 
-  if (dedup !== undefined) {
-    candidates.push(dedup, extra);
+  if (pluralCandidates.length > 0) {
+    candidates.push(...pluralCandidates);
   } else if (word.endsWith('ing')) {
     const stem = word.slice(0, -3);
     if (stem.length >= minimumFormLength) {

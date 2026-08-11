@@ -304,6 +304,20 @@ describe('dictionary parsing and lookup', () => {
     expect(index.headwords.account.ipa).toEqual([{ label: 'US', value: '/əˈkaʊnt/' }]);
   });
 
+  it('hands out senses a caller cannot use to corrupt the index', () => {
+    const index = ipaIndex();
+    const result = lookupDictionary(index, 'account');
+
+    if (result.kind !== 'exact') throw new Error('expected an exact match');
+    result.senses[0].meanings[0] = 'mutated';
+    result.senses[0].meanings.push('added');
+    result.senses.push({ meanings: ['injected'] });
+
+    expect(lookupDictionary(index, 'account')).toMatchObject({
+      senses: [{ meanings: ['tài khoản'] }],
+    });
+  });
+
   it('returns the headword transcription of a phrase and no component chips', () => {
     expect(lookupIpa(ipaIndex(), 'bear in mind')).toEqual({
       headwordIpa: [{ label: 'UK', value: '/bɛː ɪn maɪnd/' }],
@@ -394,6 +408,20 @@ describe('dictionary parsing and lookup', () => {
       kind: 'base-form', headword: 'run',
     });
     expect(lookupDictionary(index, 'zzzles')).toEqual({ kind: 'none', query: 'zzzles' });
+  });
+
+  it('resolves an unlisted -ves plural to its -f headword', () => {
+    const parsed = parseDictionaryDocument(JSON.stringify({
+      format: 'lexiviet.dictionary', version: 1,
+      source: { name: 'Test', attribution: 'Test attribution', license: 'Test licence' },
+      entries: [{ headword: 'leaf', senses: [{ meanings: ['lá'] }] }],
+    }));
+    if (!parsed.ok) throw new Error('fixture failed to parse');
+    const index = buildDictionaryIndex(parsed.document, 'imported', 1);
+
+    expect(lookupDictionary(index, 'leaves')).toMatchObject({
+      kind: 'base-form', query: 'leaves', headword: 'leaf',
+    });
   });
 
   it('prefers the dictionary inflection table over a derived form', () => {

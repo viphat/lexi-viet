@@ -51,6 +51,12 @@ describe('dedupLemma', () => {
   it('is inert on a plural whose extra reading is now offered', () => {
     expect(dedupLemma('movies')).toBe('movy');
   });
+
+  it('declines -ves, which has no single defensible answer', () => {
+    expect(dedupLemma('leaves')).toBe('leaves');
+    expect(dedupLemma('knives')).toBe('knives');
+    expect(dedupLemma('lives')).toBe('lives');
+  });
 });
 
 describe('lemmaCandidates', () => {
@@ -103,5 +109,15 @@ describe('lemmaCandidates', () => {
 
   it('offers nothing for a phrase', () => {
     expect(lemmaCandidates('take into account')).toEqual([]);
+  });
+
+  it('offers the -f/-fe readings before the plain -s reading for -ves', () => {
+    expect(lemmaCandidates('leaves')).toEqual(['leaf', 'leafe', 'leave']);
+    expect(lemmaCandidates('knives')).toEqual(['knif', 'knife', 'knive']);
+    expect(lemmaCandidates('halves')).toEqual(['half', 'halfe', 'halve']);
+  });
+
+  it('still reaches the plain -s reading for a regular verb ending in -ves', () => {
+    expect(lemmaCandidates('moves')).toEqual(['mof', 'mofe', 'move']);
   });
 });
