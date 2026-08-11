@@ -401,17 +401,18 @@ describe('dictionary parsing and lookup', () => {
       format: 'lexiviet.dictionary', version: 1,
       source: { name: 'Test', attribution: 'Test attribution', license: 'Test licence' },
       entries: [
-        { headword: 'axis', inflections: ['axes'], senses: [{ meanings: ['trục'] }] },
-        // `axes` derives to `ax`, so this headword is what the third probe would
-        // find. Without it the test passes even if the probes ran in the wrong
-        // order, because the derived path would return nothing either way.
-        { headword: 'ax', senses: [{ meanings: ['rìu'] }] },
+        { headword: 'boxis', inflections: ['boxes'], senses: [{ meanings: ['trục'] }] },
+        // `boxes` derives to `box`, which IS a headword here, so a reversed probe
+        // order would return `box` instead of `boxis`. Without this headword the
+        // test passes even if the probes ran in the wrong order, because the
+        // derived path would return nothing either way.
+        { headword: 'box', senses: [{ meanings: ['rìu'] }] },
       ],
     }));
     if (!parsed.ok) throw new Error('fixture failed to parse');
     const index = buildDictionaryIndex(parsed.document, 'imported', 1);
 
-    expect(lookupDictionary(index, 'axes')).toMatchObject({ headword: 'axis' });
+    expect(lookupDictionary(index, 'boxes')).toMatchObject({ headword: 'boxis' });
   });
 
   it('derives a bare form for each component of a phrase', () => {
