@@ -1,0 +1,110 @@
+import { normalizeWordPhrase } from './normalize';
+
+/**
+ * Words ending in `s` that are not plurals or third-person forms. The endings
+ * in `invariantSuffixes` catch `class`, `focus`, and `basis` structurally, and
+ * the minimum length catches `bus`, `gas`, and `its`; this set is only for what
+ * neither reaches.
+ *
+ * The `-ics` words are listed rather than matched on the ending, because a
+ * structural `-ics` rule would also decline `topics`, `basics`, `graphics`, and
+ * `comics`, which are ordinary plurals that must strip.
+ */
+const invariantWords = new Set([
+  'news', 'lens', 'means', 'series', 'species', 'does', 'goes',
+  'always', 'sometimes', 'perhaps', 'besides', 'towards',
+  'upwards', 'downwards', 'backwards', 'forwards',
+  'physics', 'mathematics', 'economics', 'politics', 'ethics',
+  'statistics', 'athletics', 'linguistics',
+]);
+
+const invariantSuffixes = ['ss', 'us', 'is'];
+
+/**
+ * No English headword is shorter than this, so a derived form below it is a
+ * mangling rather than a word. It is what makes `gas` and `bus` safe without
+ * naming them.
+ */
+const minimumFormLength = 3;
+
+/** `runn` -> `run`. Returns undefined when the stem does not end in a doubled consonant. */
+function undouble(stem: string): string | undefined {
+  const last = stem.at(-1);
+  return last !== undefined && last === stem.at(-2) ? stem.slice(0, -1) : undefined;
+}
+
+/** `t` + `ies` -> `tie`, but `cit` + `ies` -> `city`. Shared by `-ies` and `-ied`. */
+function fromYStem(stem: string): string {
+  return stem.length === 1 ? `${stem}ie` : `${stem}y`;
+}
+
+/**
+ * `dedup` is the single answer, `extra` the second reading where one exists.
+ * Both empty means no plural rule applies.
+ *
+ * The `-ses`/`-zes` row is a deliberate coin flip: `houses` -> `house` and
+ * `buses` -> `bus` are genuinely ambiguous. It keeps the `e`, because a wrong
+ * dedup key is normally inert — `buse` is a key nothing else maps to, so the
+ * entry simply fails to merge rather than merging wrongly.
+ */
+function pluralForms(word: string): { dedup?: string; extra?: string } {
+  if (!word.endsWith('s')) return {};
+  if (invariantWords.has(word)) return {};
+  if (invariantSuffixes.some((suffix) => word.endsWith(suffix))) return {};
+
+  if (word.endsWith('ies')) return { dedup: fromYStem(word.slice(0, -3)) };
+  if (/(?:xes|ches|shes|sses|zzes)$/.test(word)) return { dedup: word.slice(0, -2) };
+  if (/(?:ses|zes)$/.test(word)) return { dedup: word.slice(0, -1), extra: word.slice(0, -2) };
+  return { dedup: word.slice(0, -1) };
+}
+
+/**
+ * The capture duplicate-scan key. Applies only rules with a single defensible
+ * answer, because there is no dictionary here to arbitrate between two.
+ * `-ing` and `-ed` therefore decline: consonant doubling makes `running` ->
+ * `run` right and `willing` -> `wil` wrong by the same rule.
+ */
+export function dedupLemma(text: string): string {
+  const word = normalizeWordPhrase(text);
+  if (word.includes(' ')) return word;
+
+  const { dedup } = pluralForms(word);
+  return dedup !== undefined && dedup.length >= minimumFormLength ? dedup : word;
+}
+
+/**
+ * Every bare form worth probing, most likely first. The caller accepts the
+ * first that is a real headword, so an ambiguous rule is free here in a way it
+ * is not in `dedupLemma`: `willing` hits `will` at position 0, and `running`
+ * misses `runn` and hits `run` at position 1.
+ *
+ * Comparatives are deliberately absent. `-er` is more often nominal than
+ * comparative and strips to real but wrong headwords — `corner` -> `corn`,
+ * `number` -> `numb`, `flower` -> `flow` — while genuine comparatives sit on
+ * high-frequency adjectives whose inflections the dictionary already carries.
+ */
+export function lemmaCandidates(text: string): string[] {
+  const word = normalizeWordPhrase(text);
+  if (word.includes(' ')) return [];
+
+  const candidates: (string | undefined)[] = [];
+  const { dedup, extra } = pluralForms(word);
+
+  if (dedup !== undefined) {
+    candidates.push(dedup, extra);
+  } else if (word.endsWith('ing')) {
+    const stem = word.slice(0, -3);
+    if (stem.length >= minimumFormLength) candidates.push(stem, undouble(stem), `${stem}e`);
+  } else if (word.endsWith('ied')) {
+    candidates.push(fromYStem(word.slice(0, -3)));
+  } else if (word.endsWith('ed')) {
+    const stem = word.slice(0, -2);
+    if (stem.length >= minimumFormLength) candidates.push(stem, undouble(stem));
+    // Dropped-e verbs derive from the word, not the stem: `used` -> `use` has a
+    // two-character stem the guard above would discard.
+    candidates.push(word.slice(0, -1));
+  }
+
+  return [...new Set(candidates.filter((candidate): candidate is string =>
+    candidate !== undefined && candidate.length >= minimumFormLength && candidate !== word))];
+}
